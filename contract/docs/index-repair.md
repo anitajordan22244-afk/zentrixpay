@@ -168,7 +168,7 @@ partial write, rejecting duplicate ids, requiring an admin first, and
 re-running the current list as a safe no-op.
 
 See `repair_creator_index_*` tests in
-[`contract/contracts/vault-registry/src/test/creator_index_repair.rs`](../contract/contracts/vault-registry/src/test/creator_index_repair.rs):
+[`contract/contracts/vault-registry/src/test/creator_index_repair.rs`](../contracts/vault-registry/src/test/creator_index_repair.rs):
 rebuilding drifted creator indexes (including the recomputed listed count),
 rejecting unknown, foreign-owned, transferred-away and tombstoned ids and
 duplicates with no partial write, admin-only access, the paused guard, the

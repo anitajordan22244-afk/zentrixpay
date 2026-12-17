@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Routes, Route, Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ApiCatalog } from "./components/ApiCatalog.js";
@@ -10,20 +10,50 @@ import { ApiDetailModal } from "./components/ApiDetailModal.js";
 import { Toast } from "./components/Toast.js";
 import { WalletButton } from "./components/WalletButton.js";
 import { LanguageSwitcher } from "./components/LanguageSwitcher.js";
+import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog.js";
 import { useTheme } from "./hooks/useTheme.js";
 import { useWalletConnection } from "./hooks/useWalletConnection.js";
 import type { PublicApi } from "./api/apis.js";
 
 type Tab = "browse" | "access" | "provide";
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
 function MainLayout() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>("browse");
   const [trying, setTrying] = useState<PublicApi | null>(null);
   const [viewing, setViewing] = useState<PublicApi | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [toast, setToast] = useState<{ message: string; fallbackUrl?: string } | null>(null);
   const { theme, toggleTheme } = useTheme();
   const wallet = useWalletConnection();
+
+  useEffect(() => {
+    if (trying || viewing || showShortcuts) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isEditableTarget(event.target)) return;
+
+      if (event.key === "?") {
+        event.preventDefault();
+        setShowShortcuts(true);
+        return;
+      }
+      if (event.key === "1" || event.key === "2" || event.key === "3") {
+        event.preventDefault();
+        setTab(event.key === "1" ? "browse" : event.key === "2" ? "access" : "provide");
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [trying, viewing, showShortcuts]);
 
   const TABS: Array<{ id: Tab; label: string }> = [
     { id: "browse", label: t("app.tab_browse") },
@@ -60,6 +90,14 @@ function MainLayout() {
             <p className="text-sm text-gray-500 dark:text-gray-400">{t("app.subtitle")}</p>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowShortcuts(true)}
+              title={t("shortcuts.open_button_title")}
+              className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              {t("shortcuts.open_button")}
+            </button>
             <LanguageSwitcher />
             <button
               onClick={toggleTheme}
@@ -111,6 +149,7 @@ function MainLayout() {
         />
       )}
       {trying && <TryItModal api={trying} wallet={wallet} onClose={() => setTrying(null)} />}
+      {showShortcuts && <KeyboardShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {toast && (
         <Toast
           message={toast.message}

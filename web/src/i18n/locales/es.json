@@ -10,6 +10,16 @@
     "theme_toggle_label": "Cambiar tema claro/oscuro",
     "skip_to_main": "Ir al contenido principal"
   },
+  "shortcuts": {
+    "title": "Atajos de teclado",
+    "description": "Usa estos atajos en cualquier parte de la app cuando no estés escribiendo en un campo.",
+    "open_button": "Ayuda",
+    "open_button_title": "Atajos de teclado (?)",
+    "close": "Cerrar",
+    "open_help": "Abrir atajos de teclado",
+    "close_dialog": "Cerrar el diálogo abierto",
+    "footnote": "Los atajos se ignoran mientras escribes o cuando hay otro diálogo abierto."
+  },
   "catalog": {
     "heading": "APIs disponibles",
     "search_placeholder": "Buscar APIs…",

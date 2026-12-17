@@ -36,6 +36,7 @@ beforeEach(() => {
   vi.mocked(fetchMyApis).mockReset().mockResolvedValue([owned]);
   vi.mocked(registerPublisher).mockReset();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 function renderApp(path = "/") {
@@ -89,5 +90,54 @@ describe("App", () => {
     expect(await screen.findByText("Ownership not verified")).toBeInTheDocument();
     expect(screen.getByText("zentrixpay-verification=abc")).toBeInTheDocument();
     expect(fetchMyApis).toHaveBeenCalledWith("zp_secret");
+  });
+
+  it("opens and closes the keyboard shortcuts dialog", async () => {
+    renderApp();
+    await screen.findByText("Weather API");
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    const dialog = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getAllByText("Browse APIs").length).toBeGreaterThan(1);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument();
+  });
+
+  it("opens the keyboard shortcuts dialog with ?", async () => {
+    renderApp();
+    await screen.findByText("Weather API");
+    await userEvent.keyboard("?");
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+  });
+
+  it("switches main tabs with number keys", async () => {
+    renderApp();
+    await screen.findByText("Weather API");
+    await userEvent.keyboard("2");
+    expect(await screen.findByText("Your passes and credits")).toBeInTheDocument();
+    await userEvent.keyboard("3");
+    expect(await screen.findByText("Become a provider")).toBeInTheDocument();
+    await userEvent.keyboard("1");
+    expect(await screen.findByText("Weather API")).toBeInTheDocument();
+  });
+
+  it("ignores shortcuts while typing in a field", async () => {
+    renderApp();
+    await screen.findByText("Weather API");
+    const search = screen.getByLabelText("Search APIs");
+    await userEvent.type(search, "?2");
+    expect(search).toHaveValue("?2");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "APIs you can call" })).toBeInTheDocument();
+  });
+
+  it("ignores global shortcuts while another dialog is open", async () => {
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Try it" }));
+    expect(screen.getByRole("dialog", { name: "Try Weather API" })).toBeInTheDocument();
+    await userEvent.keyboard("2");
+    expect(screen.queryByText("Your passes and credits")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Try Weather API" })).toBeInTheDocument();
   });
 });

@@ -10,6 +10,16 @@
     "theme_toggle_label": "Toggle light/dark theme",
     "skip_to_main": "Skip to main content"
   },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "description": "Use these shortcuts anywhere in the app when you are not typing in a field.",
+    "open_button": "Help",
+    "open_button_title": "Keyboard shortcuts (?)",
+    "close": "Close",
+    "open_help": "Open keyboard shortcuts",
+    "close_dialog": "Close the open dialog",
+    "footnote": "Shortcuts are ignored while typing or when another dialog is open."
+  },
   "catalog": {
     "heading": "APIs you can call",
     "search_placeholder": "Search APIs…",
