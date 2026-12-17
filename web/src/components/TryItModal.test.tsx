@@ -2,14 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TryItModal } from "./TryItModal.js";
-import { callPaidApi } from "../lib/x402Call.js";
+import { callApi, createFreighterSigner } from "@zentrixpay/client";
 import type { PublicApi } from "../api/apis.js";
 import type { WalletState } from "../hooks/useWalletConnection.js";
 
-vi.mock("../lib/x402Call.js", () => ({
-  callUrl: (_base: string, path: string, query: string) =>
-    `http://gw.test/api/api1${path}${query ? `?${query}` : ""}`,
-  callPaidApi: vi.fn(),
+vi.mock("@zentrixpay/client", () => ({
+  callApi: vi.fn(),
+  createFreighterSigner: vi.fn((signer: unknown) => signer),
 }));
 
 const api: PublicApi = {
@@ -138,13 +137,12 @@ describe("TryItModal – accessibility", () => {
   });
 
   it("sends headers entered in the request headers editor", async () => {
-    vi.mocked(callPaidApi).mockResolvedValue({
+    vi.mocked(callApi).mockResolvedValue({
       status: 200,
-      charged: true,
-      price: "0.01",
-      contentType: "application/json",
+      headers: { "content-type": "application/json" },
       body: { ok: true },
-    });
+      payment: { transaction: "tx" },
+    } as never);
     render(<TryItModal api={api} wallet={connectedWallet} onClose={vi.fn()} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Add header" }));
@@ -152,9 +150,9 @@ describe("TryItModal – accessibility", () => {
     await userEvent.type(screen.getByLabelText("Header value 1"), "tenant-123");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
 
-    expect(callPaidApi).toHaveBeenCalledWith(
+    expect(createFreighterSigner).toHaveBeenCalled();
+    expect(callApi).toHaveBeenCalledWith(
       api.proxyUrl,
-      connectedWallet.address,
       expect.objectContaining({ headers: { "x-tenant-key": "tenant-123" } }),
     );
   });
@@ -163,15 +161,14 @@ describe("TryItModal – accessibility", () => {
 describe("TryItModal – request content types (#145)", () => {
   const okResponse = {
     status: 200,
-    charged: true,
-    price: "0.01",
-    contentType: "application/json",
+    headers: { "content-type": "application/json" },
     body: { ok: true },
+    payment: { transaction: "tx" },
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(callPaidApi).mockResolvedValue(okResponse);
+    vi.mocked(callApi).mockResolvedValue(okResponse as never);
   });
 
   function renderConnected() {
@@ -189,7 +186,7 @@ describe("TryItModal – request content types (#145)", () => {
     expect(screen.getByText(/GET requests are sent without a body/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
-    const options = vi.mocked(callPaidApi).mock.calls[0][2];
+    const options = vi.mocked(callApi).mock.calls[0][1];
     expect(options.method).toBe("GET");
     expect(options.body).toBeUndefined();
     expect(options.headers).toEqual({});
@@ -201,7 +198,7 @@ describe("TryItModal – request content types (#145)", () => {
     await userEvent.type(screen.getByLabelText("Request body"), "hello");
     await userEvent.selectOptions(screen.getByLabelText("Method"), "GET");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
-    expect(vi.mocked(callPaidApi).mock.calls[0][2].body).toBeUndefined();
+    expect(vi.mocked(callApi).mock.calls[0][1].body).toBeUndefined();
   });
 
   it("sends a JSON body verbatim with a JSON content type", async () => {
@@ -213,9 +210,8 @@ describe("TryItModal – request content types (#145)", () => {
     await userEvent.paste(json);
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
 
-    expect(callPaidApi).toHaveBeenCalledWith(
+    expect(callApi).toHaveBeenCalledWith(
       api.proxyUrl,
-      connectedWallet.address,
       expect.objectContaining({
         method: "POST",
         body: json,
@@ -231,7 +227,7 @@ describe("TryItModal – request content types (#145)", () => {
     await userEvent.paste("{not json");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
     expect(screen.getByRole("alert")).toHaveTextContent("not valid JSON");
-    expect(callPaidApi).not.toHaveBeenCalled();
+    expect(callApi).not.toHaveBeenCalled();
   });
 
   it("sends a form body as typed, without JSON encoding", async () => {
@@ -244,7 +240,7 @@ describe("TryItModal – request content types (#145)", () => {
     await userEvent.type(screen.getByLabelText("Request body"), "city=Lagos&days=3");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
 
-    const options = vi.mocked(callPaidApi).mock.calls[0][2];
+    const options = vi.mocked(callApi).mock.calls[0][1];
     expect(options.body).toBe("city=Lagos&days=3");
     expect(options.headers).toEqual({ "content-type": "application/x-www-form-urlencoded" });
   });
@@ -256,7 +252,7 @@ describe("TryItModal – request content types (#145)", () => {
     await userEvent.type(screen.getByLabelText("Request body"), "just some text");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
 
-    const options = vi.mocked(callPaidApi).mock.calls[0][2];
+    const options = vi.mocked(callApi).mock.calls[0][1];
     expect(options.body).toBe("just some text");
     expect(options.headers).toEqual({ "content-type": "text/plain" });
   });
@@ -270,7 +266,7 @@ describe("TryItModal – request content types (#145)", () => {
     await userEvent.type(screen.getByLabelText("Request body"), "a,b\n1,2");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
 
-    const options = vi.mocked(callPaidApi).mock.calls[0][2];
+    const options = vi.mocked(callApi).mock.calls[0][1];
     expect(options.body).toBe("a,b\n1,2");
     expect(options.headers).toEqual({ "content-type": "text/csv" });
   });

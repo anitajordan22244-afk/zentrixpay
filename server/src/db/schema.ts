@@ -204,10 +204,7 @@ export const apiCalls = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => ({
-    apiIdCreatedAtIdx: index("idx_api_calls_api_id_created_at").on(
-      table.apiId,
-      table.createdAt,
-    ),
+    apiIdCreatedAtIdx: index("idx_api_calls_api_id_created_at").on(table.apiId, table.createdAt),
     payerAddressCreatedAtIdx: index("idx_api_calls_payer_address_created_at").on(
       table.payerAddress,
       table.createdAt,

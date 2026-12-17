@@ -40,6 +40,7 @@ jobs:
       - run: pnpm exec eslint "server/src/**/*.{ts,tsx}" "web/src/**/*.{ts,tsx}" "packages/**/*.{ts,tsx}" "mcp/src/**/*.{ts,tsx}"
       - run: pnpm exec prettier --check "server/**/*.{ts,tsx,js,json,md}" "web/**/*.{ts,tsx,js,json,md}" "packages/**/*.{ts,tsx,js,json,md}" "mcp/**/*.{ts,tsx,js,json,md}"
       - run: pnpm run build:registry-client
+      - run: pnpm run build:client
       - run: pnpm --filter @zentrixpay/server typecheck
       - run: pnpm --filter @zentrixpay/server build
       - run: node server/scripts/check-migrations.mjs

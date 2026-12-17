@@ -123,10 +123,7 @@ async function runHealthChecks(): Promise<void> {
       for (let api = queue.shift(); api; api = queue.shift()) {
         const apiId = api.id;
         await checkOne(api).catch((err) =>
-          logger.error(
-            { event: "health_check_error", apiId, err },
-            "health check failed to run",
-          ),
+          logger.error({ event: "health_check_error", apiId, err }, "health check failed to run"),
         );
       }
     });

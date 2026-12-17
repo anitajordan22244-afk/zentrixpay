@@ -124,7 +124,9 @@ router.get("/publishers/me/payouts", apiKeyAuth, async (req, res) => {
     const lines = [
       ["payee_wallet", "api_id", "api_name", "charged_calls", "revenue_usdc"].join(","),
       ...payouts.rows.map((row) =>
-        [row.payeeWallet, row.apiId, row.apiName, row.chargedCalls, row.revenue].map(csvCell).join(","),
+        [row.payeeWallet, row.apiId, row.apiName, row.chargedCalls, row.revenue]
+          .map(csvCell)
+          .join(","),
       ),
     ];
     res.setHeader("Content-Type", "text/csv; charset=utf-8");

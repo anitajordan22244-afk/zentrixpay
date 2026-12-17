@@ -14,10 +14,16 @@ async function tick(): Promise<void> {
   try {
     const applied = await applyDuePriceChanges();
     if (applied > 0) {
-      getLogger().info({ event: "price_changes_applied", count: applied }, "scheduled price changes applied");
+      getLogger().info(
+        { event: "price_changes_applied", count: applied },
+        "scheduled price changes applied",
+      );
     }
   } catch (err) {
-    getLogger().error({ event: "price_change_worker_failed", err }, "failed to apply scheduled price changes");
+    getLogger().error(
+      { event: "price_change_worker_failed", err },
+      "failed to apply scheduled price changes",
+    );
   } finally {
     running = false;
   }

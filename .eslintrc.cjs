@@ -11,6 +11,7 @@ module.exports = {
       "./server/tsconfig.scripts.json",
       "./web/tsconfig.json",
       "./packages/registry-client/tsconfig.eslint.json",
+      "./packages/client/tsconfig.json",
       "./mcp/tsconfig.eslint.json",
       "./tests/tsconfig.json",
     ],

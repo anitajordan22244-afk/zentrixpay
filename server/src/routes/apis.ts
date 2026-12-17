@@ -906,7 +906,8 @@ async function proxyHandler(req: Request, res: Response) {
   } satisfies StoredProxyResponse;
 
   const completeProxyIdempotency = res.locals.completeProxyIdempotency as
-    ((response: StoredProxyResponse) => Promise<void>) | undefined;
+    | ((response: StoredProxyResponse) => Promise<void>)
+    | undefined;
   if (completeProxyIdempotency && upstream.status < 400) {
     res.locals.preserveProxyIdempotencyClaim = true;
     await completeProxyIdempotency({

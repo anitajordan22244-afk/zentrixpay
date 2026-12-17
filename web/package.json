@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "bundle:stats": "tsc && vite build && open stats.html",
     "preview": "vite preview",
@@ -14,6 +15,7 @@
     "@sentry/react": "^10.62.0",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^15.0.1",
+    "@x402/core": "^2.9.0",
     "@x402/fetch": "^2.9.0",
     "@x402/stellar": "^2.9.0",
     "@zentrixpay/client": "workspace:*",

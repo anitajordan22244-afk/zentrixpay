@@ -17,7 +17,7 @@ Before diving into a specific error, confirm:
 
 ### Wallet not installed (`freighterApi` undefined)
 
-**Symptom:** Clicking "Connect wallet" shows _"Freighter wallet not found. Please install the Freighter browser extension."_
+**Symptom:** Clicking "Connect wallet" shows _"Freighter wallet not found. Install the Freighter extension, reload this page, then try again."_
 
 **Cause:** The Freighter extension is not installed, or the page hasn't detected it. The web app checks for `window.freighterApi` — this global is only injected when the extension is installed and active.
 
@@ -49,6 +49,20 @@ To verify the correct network after switching, connect your wallet and check the
 See also: [x402 payment troubleshooting — Wrong network](x402-payment-troubleshooting.md#wrong-network-testnet-vs-mainnet).
 
 For payment and signing failures after the wallet connects, see [x402 payment troubleshooting](x402-payment-troubleshooting.md).
+
+---
+
+### Rejected connection request
+
+**Symptom:** Clicking "Connect wallet" shows _"Freighter rejected the connection request. Click \"Connect wallet\" and approve the request to continue."_
+
+**Cause:** The Freighter popup was closed, dismissed, or the connection request was rejected inside the extension.
+
+**Fix:**
+
+1. Click **"Connect wallet"** again.
+2. When Freighter opens, choose the account you want and click **"Approve"** (not "Reject" and not the popup close button).
+3. If the popup does not appear, allow popups for the site (see [Popup blocked or browser permission issues](#popup-blocked-or-browser-permission-issues)).
 
 ---
 
@@ -89,6 +103,7 @@ For payment and signing failures after the wallet connects, see [x402 payment tr
 3. Retry the operation after the trustline is established and funds are confirmed on [Stellar Explorer (testnet)](https://stellar.expert/explorer/testnet).
 
 See also:
+
 - [x402 payment troubleshooting — Missing USDC trustline](x402-payment-troubleshooting.md#missing-usdc-trustline)
 - [x402 payment troubleshooting — Insufficient USDC balance](x402-payment-troubleshooting.md#insufficient-usdc-balance)
 - [FAQ — What wallet do I need as a creator?](faq.md#what-wallet-do-i-need-as-a-creator)
@@ -119,28 +134,29 @@ Once popups are allowed, the Freighter prompt should appear on the next connect 
 
 This table summarises the error messages you may see in the ZentrixPay web UI and what they mean.
 
-| UI error message | Scenario | Action |
-|---|---|---|
-| `Freighter wallet not found. Please install the Freighter browser extension.` | `window.freighterApi` is undefined | [Install wallet](#wallet-not-installed-freighterapi-undefined) and reload |
-| `Freighter is not connected. Open the extension and unlock your wallet.` | Extension installed but locked | Open Freighter and unlock |
-| `Could not retrieve public key from Freighter.` | Freighter returned no public key | Reconnect or reinstall Freighter |
-| `Failed to connect wallet.` | Generic catch-all error | Check browser console; retry |
-| `Wrong network` (from Freighter) | Network mismatch — likely Mainnet vs Testnet | [Switch to Testnet](#wrong-network) |
-| Popup does not open / nothing happens | Popup blocker or browser permissions | [Allow popups](#popup-blocked-or-browser-permission-issues) |
-| Trustline error or missing asset | Account has no USDC trustline | [Add trustline](#missing-trustline-or-insufficient-funds) |
-| Insufficient balance / fee error | Not enough XLM or USDC | [Fund wallet](#missing-trustline-or-insufficient-funds) |
+| UI error message                                                                                                     | Scenario                                                   | Action                                                                    |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `Freighter wallet not found. Install the Freighter extension, reload this page, then try again.`                     | `window.freighterApi` is undefined                         | [Install wallet](#wallet-not-installed-freighterapi-undefined) and reload |
+| `Freighter is locked. Open the Freighter extension, enter your password to unlock it, then try again.`               | Extension installed but locked                             | Open Freighter and unlock it                                              |
+| `Freighter did not share your wallet address. Unlock the extension, approve the connection request, then try again.` | Freighter returned no public key                           | Unlock Freighter, approve the prompt, or reinstall Freighter              |
+| `Freighter rejected the connection request. Click "Connect wallet" and approve the request to continue.`             | User dismissed or rejected the Freighter connection prompt | Click "Connect wallet" again and approve                                  |
+| `Wrong network. Open Freighter and switch to Stellar Testnet, then try again.`                                       | Network mismatch — likely Mainnet vs Testnet               | [Switch to Testnet](#wrong-network)                                       |
+| `Could not connect to Freighter. Reload the page and try again, or check the browser console for details.`           | Generic catch-all error with no details                    | Check browser console; reload and retry                                   |
+| Popup does not open / nothing happens                                                                                | Popup blocker or browser permissions                       | [Allow popups](#popup-blocked-or-browser-permission-issues)               |
+| Trustline error or missing asset                                                                                     | Account has no USDC trustline                              | [Add trustline](#missing-trustline-or-insufficient-funds)                 |
+| Insufficient balance / fee error                                                                                     | Not enough XLM or USDC                                     | [Fund wallet](#missing-trustline-or-insufficient-funds)                   |
 
 ---
 
 ## Browser (Freighter) vs agent wallets
 
-| Aspect | Browser (Freighter) | MCP / agent |
-|--------|---------------------|-------------|
-| Key storage | Freighter extension (encrypted) | In-memory only (lost on process exit) |
-| Trustline | User must add manually | Created automatically by `zentrixpay_setup_wallet` |
-| Network config | User sets in extension | Hardcoded to testnet |
-| Signing | User approves each transaction | Programmatic via secret key |
-| Popup required | Yes | No |
+| Aspect         | Browser (Freighter)             | MCP / agent                                        |
+| -------------- | ------------------------------- | -------------------------------------------------- |
+| Key storage    | Freighter extension (encrypted) | In-memory only (lost on process exit)              |
+| Trustline      | User must add manually          | Created automatically by `zentrixpay_setup_wallet` |
+| Network config | User sets in extension          | Hardcoded to testnet                               |
+| Signing        | User approves each transaction  | Programmatic via secret key                        |
+| Popup required | Yes                             | No                                                 |
 
 See the [x402 payment troubleshooting](x402-payment-troubleshooting.md#browser-stellar-wallets-kit-vs-mcp--agent-signing) guide for a more detailed comparison.
 

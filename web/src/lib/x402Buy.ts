@@ -118,7 +118,7 @@ export function expectedNetworkPassphrase(): string {
 }
 
 export function expectedX402Network(): Network {
-  return resolveNetworkPreset().x402Network;
+  return resolveNetworkPreset().x402Network as Network;
 }
 
 /** Map common purchase failures to actionable guidance. */

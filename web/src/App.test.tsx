@@ -58,16 +58,26 @@ describe("App", () => {
     renderApp();
     await screen.findByText("Weather API");
     await userEvent.type(screen.getByLabelText("Search APIs"), "geo");
-    await waitFor(() => expect(fetchApis).toHaveBeenLastCalledWith("geo", expect.anything()));
+    await waitFor(() =>
+      expect(fetchApis).toHaveBeenLastCalledWith(
+        "geo",
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
   });
 
   it("opens the try-it console with the call preview", async () => {
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "Try it" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Path"), "forecast/lagos");
-    expect(screen.getByText("GET http://gw.test/api/api1/forecast/lagos")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Connect Freighter/ })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Path and query"), "forecast/lagos");
+    expect(screen.getByLabelText("Path and query")).toHaveValue("/forecast/lagos");
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Connect your Stellar wallet to pay for this call.",
+    );
   });
 
   it("registers a provider and shows the API key once", async () => {

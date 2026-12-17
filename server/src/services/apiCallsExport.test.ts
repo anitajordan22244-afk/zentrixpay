@@ -9,7 +9,7 @@ describe("csvCell", () => {
   });
 
   it("quotes values containing commas, quotes or line breaks", () => {
-    expect(csvCell('a,b')).toBe('"a,b"');
+    expect(csvCell("a,b")).toBe('"a,b"');
     expect(csvCell('say "hi"')).toBe('"say ""hi"""');
     expect(csvCell("line\nbreak")).toBe('"line\nbreak"');
   });

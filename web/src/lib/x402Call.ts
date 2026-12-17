@@ -1,6 +1,6 @@
 import { wrapFetchWithPayment, decodePaymentResponseHeader } from "@x402/fetch";
 import type { x402Client } from "@x402/fetch";
-import type { PaymentRequirements, PaymentResponse } from "@x402/core/types";
+import type { PaymentRequirements, SettleResponse as PaymentResponse } from "@x402/core/types";
 import { createFreighterX402Client } from "./x402Buy.js";
 import { explorerTxUrl } from "./stellarExplorer.js";
 import { findHeader } from "./requestBody.js";

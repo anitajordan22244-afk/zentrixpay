@@ -1,12 +1,12 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { decodePaymentResponseHeader, wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import type { Network } from "@x402/fetch";
-import type { PaymentResponse } from "@x402/core/types";
+import type { SettleResponse as PaymentResponse } from "@x402/core/types";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
-import { createSigner } from "@x402/stellar";
+import { createEd25519Signer } from "@x402/stellar";
 import type { ClientStellarSigner } from "@x402/stellar";
 
-export interface Signer extends ClientStellarSigner {}
+export type Signer = ClientStellarSigner;
 export type FreighterSignerAdapter = Pick<Signer, "address" | "signAuthEntry" | "signTransaction">;
 
 export function createKeypairSigner(secretKey: string): Signer {
@@ -14,7 +14,7 @@ export function createKeypairSigner(secretKey: string): Signer {
 }
 
 export function createKeypairSignerFromKeypair(keypair: Keypair): Signer {
-  return createSigner(keypair) as Signer;
+  return createEd25519Signer(keypair.secret()) as Signer;
 }
 
 /** Adapt Freighter (or another browser wallet) without ever accepting a secret key. */

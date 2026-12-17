@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { WalletState } from "../hooks/useWalletConnection.js";
 import {
   fetchEntitlements,
@@ -16,7 +17,7 @@ interface Props {
   now?: () => Date;
 }
 
-function remaining(expiresAt: string, now: Date, t: (key: string, opts?: object) => string) {
+function remaining(expiresAt: string, now: Date, t: TFunction) {
   const minutes = Math.max(0, Math.round((new Date(expiresAt).getTime() - now.getTime()) / 60_000));
   if (minutes < 60) return t("access.expires_in_minutes", { count: minutes });
   return t("access.expires_in_hours", { count: Math.round(minutes / 60) });

@@ -12,6 +12,63 @@ export interface WalletState {
 
 const STORAGE_KEY = "zentrixpay-wallet-address";
 
+/** Network label shown when Freighter is on the wrong network. */
+function expectedNetworkLabel(): string {
+  const raw = (import.meta.env.VITE_STELLAR_NETWORK as string | undefined)?.trim().toLowerCase();
+  if (raw === "public" || raw === "mainnet" || raw === "pubnet") return "Stellar Mainnet";
+  return "Stellar Testnet";
+}
+
+/**
+ * User-facing copy for wallet connection failures.
+ *
+ * Keep these strings in sync with the error reference in
+ * `docs/wallet-connection-troubleshooting.md`.
+ */
+export const WALLET_ERRORS = {
+  notInstalled:
+    "Freighter wallet not found. Install the Freighter extension, reload this page, then try again.",
+  locked:
+    "Freighter is locked. Open the Freighter extension, enter your password to unlock it, then try again.",
+  noPublicKey:
+    "Freighter did not share your wallet address. Unlock the extension, approve the connection request, then try again.",
+  rejected:
+    'Freighter rejected the connection request. Click "Connect wallet" and approve the request to continue.',
+  wrongNetwork: `Wrong network. Open Freighter and switch to ${expectedNetworkLabel()}, then try again.`,
+  generic:
+    "Could not connect to Freighter. Reload the page and try again, or check the browser console for details.",
+} as const;
+
+/** Turn a Freighter error object into a clear, actionable message. */
+export function describeWalletError(error: unknown): string {
+  let raw = "";
+  if (error instanceof Error) {
+    raw = error.message;
+  } else if (error && typeof error === "object" && "message" in error) {
+    raw = String((error as { message: unknown }).message ?? "");
+  }
+  const message = raw.trim();
+  const lower = message.toLowerCase();
+
+  if (/reject|declin|deny|denied|refus|cancel|dismiss|closed/.test(lower)) {
+    return WALLET_ERRORS.rejected;
+  }
+  if (
+    /wrong network|network mismatch|different network|switch.*network|network passphrase|unsupported network/.test(
+      lower,
+    )
+  ) {
+    return WALLET_ERRORS.wrongNetwork;
+  }
+  if (/lock|unlock/.test(lower)) {
+    return WALLET_ERRORS.locked;
+  }
+  if (/not (installed|found)|no freighter|extension.*(missing|not)/.test(lower)) {
+    return WALLET_ERRORS.notInstalled;
+  }
+  return message || WALLET_ERRORS.generic;
+}
+
 /**
  * Manages Freighter wallet connection with localStorage persistence.
  *
@@ -81,7 +138,7 @@ export function useWalletConnection(): WalletState {
 
     const api = window.freighterApi;
     if (!api) {
-      setError("Freighter wallet not found. Please install the Freighter browser extension.");
+      setError(WALLET_ERRORS.notInstalled);
       setStatus("error");
       return;
     }
@@ -89,14 +146,14 @@ export function useWalletConnection(): WalletState {
     try {
       const connected = await api.isConnected();
       if (!connected) {
-        setError("Freighter is not connected. Open the extension and unlock your wallet.");
+        setError(WALLET_ERRORS.locked);
         setStatus("error");
         return;
       }
 
       const publicKey = await api.getPublicKey();
       if (!publicKey) {
-        setError("Could not retrieve public key from Freighter.");
+        setError(WALLET_ERRORS.noPublicKey);
         setStatus("error");
         return;
       }
@@ -105,8 +162,7 @@ export function useWalletConnection(): WalletState {
       setAddress(publicKey);
       setStatus("connected");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to connect wallet.";
-      setError(message);
+      setError(describeWalletError(err));
       setStatus("error");
     }
   }, []);

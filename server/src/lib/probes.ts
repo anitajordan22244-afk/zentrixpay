@@ -102,10 +102,7 @@ export async function probeFacilitator(
     if (!res.ok) throw new Error(`facilitator /supported returned HTTP ${res.status}`);
     const body: unknown = await res.json().catch(() => null);
     const kinds =
-      typeof body === "object" &&
-      body !== null &&
-      "kinds" in body &&
-      Array.isArray(body.kinds)
+      typeof body === "object" && body !== null && "kinds" in body && Array.isArray(body.kinds)
         ? body.kinds.length
         : undefined;
     return {
