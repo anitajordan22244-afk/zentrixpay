@@ -74,6 +74,42 @@ fn last_moderator_follows_the_most_recent_moderator_write() {
 }
 
 #[test]
+fn flag_details_are_independent_across_resources_and_unflag_only_clears_that_flag() {
+    let (env, creator, _admin, first, client) = setup_with_moderator();
+    let second = Address::generate(&env);
+    client.add_moderator(&second);
+    let first_id = register_default(&env, &creator, &client, "fdmulti1");
+    let second_id = register_default(&env, &creator, &client, "fdmulti2");
+
+    client.flag_resource(&first_id, &first, &FlagReason::Spam);
+    client.set_flag_reason_hash(&first_id, &first, &reason_hash(&env, "sha256:first"));
+    client.flag_resource(&second_id, &second, &FlagReason::Copyright);
+    client.set_flag_reason_hash(&second_id, &second, &reason_hash(&env, "sha256:second"));
+
+    client.unflag_resource(&first_id, &first);
+
+    assert_eq!(
+        client.flag_details(&first_id),
+        FlagDetails {
+            dispute_flag: DisputeFlag::NoFlag,
+            reason_hash: Some(reason_hash(&env, "sha256:first")),
+            last_moderator: Some(first),
+        }
+    );
+    assert_eq!(
+        client.flag_details(&second_id),
+        FlagDetails {
+            dispute_flag: DisputeFlag::Flagged(FlagReason::Copyright),
+            reason_hash: Some(reason_hash(&env, "sha256:second")),
+            last_moderator: Some(second),
+        }
+    );
+    let still_flagged = client.list_by_dispute_status(&true, &0u32, &20u32);
+    assert_eq!(still_flagged.len(), 1);
+    assert_eq!(still_flagged.get(0).unwrap().id, second_id);
+}
+
+#[test]
 fn reason_hash_without_a_flag_is_reported_unflagged() {
     let (env, creator, _admin, moderator, client) = setup_with_moderator();
     let id = register_default(&env, &creator, &client, "fdhashonly");
@@ -100,6 +136,8 @@ fn rejected_moderator_writes_leave_last_moderator_unchanged() {
     let id = register_default(&env, &creator, &client, "fdreject");
 
     client.flag_resource(&id, &moderator, &FlagReason::Malicious);
+    client.set_flag_reason_hash(&id, &moderator, &reason_hash(&env, "sha256:before-rejection"));
+    let before = client.flag_details(&id);
     client.remove_moderator(&revoked);
 
     assert_eq!(
@@ -115,9 +153,7 @@ fn rejected_moderator_writes_leave_last_moderator_unchanged() {
         Err(Ok(Error::Unauthorized))
     );
 
-    let details = client.flag_details(&id);
-    assert_eq!(details.dispute_flag, DisputeFlag::Flagged(FlagReason::Malicious));
-    assert_eq!(details.last_moderator, Some(moderator));
+    assert_eq!(client.flag_details(&id), before);
 }
 
 #[test]

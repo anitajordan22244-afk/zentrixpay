@@ -101,6 +101,34 @@ describe("CallerEntitlements", () => {
     expect(screen.getByText("No prepaid credits.")).toBeInTheDocument();
   });
 
+  it("shows an expired pass with no remaining time", async () => {
+    mockFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          payer: ADDRESS,
+          passes: [
+            {
+              passId: "expired-pass",
+              apiId: "api-expired",
+              apiName: "Archived Weather",
+              activeFrom: "2026-11-20T10:00:00.000Z",
+              expiresAt: "2026-11-21T09:55:00.000Z",
+            },
+          ],
+          credits: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    render(<CallerEntitlements wallet={wallet()} signer={vi.fn().mockResolvedValue("sig")} now={() => NOW} />);
+    await userEvent.click(screen.getByRole("button", { name: /show my passes and credits/i }));
+
+    expect(await screen.findByText("Archived Weather")).toBeInTheDocument();
+    expect(screen.getByText("Expires in 0 minutes")).toBeInTheDocument();
+    expect(screen.getByText("No prepaid credits.")).toBeInTheDocument();
+  });
+
   it("reports a refused signature or server error", async () => {
     mockFetch.mockResolvedValue(
       new Response(JSON.stringify({ error: "X-Wallet-Signature does not match the wallet" }), {
@@ -112,5 +140,23 @@ describe("CallerEntitlements", () => {
     await userEvent.click(screen.getByRole("button", { name: /show my passes and credits/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/does not match the wallet/);
+  });
+
+  it("reports wallet signing errors without making a request", async () => {
+    const signer = vi.fn().mockRejectedValue(new Error("User declined the signature"));
+    render(<CallerEntitlements wallet={wallet()} signer={signer} now={() => NOW} />);
+    await userEvent.click(screen.getByRole("button", { name: /show my passes and credits/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("User declined the signature");
+    expect(signer).toHaveBeenCalledOnce();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("reports a network failure", async () => {
+    mockFetch.mockRejectedValue(new TypeError("Network disconnected"));
+    render(<CallerEntitlements wallet={wallet()} signer={vi.fn().mockResolvedValue("sig")} now={() => NOW} />);
+    await userEvent.click(screen.getByRole("button", { name: /show my passes and credits/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Network disconnected");
   });
 });

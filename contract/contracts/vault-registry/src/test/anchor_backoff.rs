@@ -144,6 +144,50 @@ fn attempts_cap_emits_exhausted_once_then_fails_fast_forever() {
 }
 
 #[test]
+fn backoff_deadline_saturates_at_the_maximum_ledger_sequence() {
+    let (env, creator, service, client) = setup_with_anchor_service();
+    let id = register_default(&env, &creator, &client, "attsat");
+    let buyer = Address::generate(&env);
+    let start = u32::MAX - ANCHOR_RETRY_BACKOFF_LEDGERS / 2;
+    env.ledger().set_sequence_number(start);
+
+    assert!(!client.attempt_anchor_purchase_receipt(
+        &service,
+        &id,
+        &buyer,
+        &String::from_str(&env, "")
+    ));
+    assert_eq!(client.get_anchor_attempts(&id, &buyer).last_attempt_ledger, start);
+
+    // Adding the backoff to `start` would overflow u32. The deadline saturates
+    // at MAX, so MAX - 1 remains throttled without changing the saved attempt.
+    env.ledger().set_sequence_number(u32::MAX - 1);
+    assert!(!client.attempt_anchor_purchase_receipt(
+        &service,
+        &id,
+        &buyer,
+        &String::from_str(&env, "sha256valid")
+    ));
+    assert_eq!(
+        last_anchor_failure(&env, &id).reason,
+        AnchorFailureReason::RetryTooSoon
+    );
+    assert_eq!(client.get_anchor_attempts(&id, &buyer).attempts, 1);
+    assert_eq!(client.get_anchor_attempts(&id, &buyer).last_attempt_ledger, start);
+
+    env.ledger().set_sequence_number(u32::MAX);
+    assert!(client.attempt_anchor_purchase_receipt(
+        &service,
+        &id,
+        &buyer,
+        &String::from_str(&env, "sha256valid")
+    ));
+    let cleared = client.get_anchor_attempts(&id, &buyer);
+    assert_eq!(cleared.attempts, 0);
+    assert_eq!(cleared.last_attempt_ledger, 0);
+}
+
+#[test]
 fn attempt_history_is_per_pair() {
     let (env, creator, service, client) = setup_with_anchor_service();
     let id = register_default(&env, &creator, &client, "attpair");
