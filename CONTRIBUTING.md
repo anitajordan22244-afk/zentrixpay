@@ -109,6 +109,63 @@ pnpm test
 
 Before opening a pull request, make sure the tests for every package you touched pass.
 
+## Checking doc links
+
+If you add, move or rename a Markdown file, or change a link in one, check the
+links before you push. From the repository root:
+
+```bash
+pnpm install        # once, installs markdown-link-check
+pnpm docs:links     # npm users: npm run docs:links
+```
+
+The script ([`scripts/check-doc-links.mjs`](scripts/check-doc-links.mjs)) runs
+`markdown-link-check` on every `*.md` file in the repo, skipping
+`node_modules`, `.git`, `dist` and `target`. It prints `ok` or `FAILED` per
+file, lists each dead link under the file that failed, and exits with `1` if
+any link is broken.
+
+- **Repo-local links only by default.** Relative links (`docs/faq.md`,
+  `../README.md`) and in-page anchors (`#running-tests`) are checked. External
+  `http(s)://` links are skipped by
+  [`.markdown-link-check.json`](.markdown-link-check.json) so CI does not fail
+  when a third-party site is slow or rate-limits the runner.
+- **External links on demand.** To check those too before a release or a big
+  docs change, run:
+
+  ```bash
+  DOCS_LINKS_CHECK_EXTERNAL=1 pnpm docs:links
+  ```
+
+  In PowerShell: `$env:DOCS_LINKS_CHECK_EXTERNAL = "1"; pnpm docs:links`.
+
+- **Single file.** To check only the file you edited:
+
+  ```bash
+  npx markdown-link-check -c .markdown-link-check.json docs/your-file.md
+  ```
+
+### In CI
+
+The [Docs links workflow](.github/workflows/docs-links.yml) runs
+`pnpm docs:links` on every pull request and every push to `main` that changes a
+`*.md` file, `.markdown-link-check.json`, the script, the workflow itself,
+`package.json` or `pnpm-lock.yaml`. It can also be started by hand from the
+Actions tab (`workflow_dispatch`). `make check` runs the same command after the
+tests, formatting and lint.
+
+### Fixing a failure
+
+- **Moved or renamed file:** update every link to it (`git grep "old-name.md"`).
+- **Broken anchor:** anchors are the heading in lower case, with spaces turned
+  into `-` and most punctuation removed (`## Running tests` becomes
+  `#running-tests`). Renaming a heading breaks links to it.
+- **Link to a file outside the repo or not committed yet:** link to the
+  published URL instead, or leave the path as plain text in backticks.
+- **A link that cannot pass in CI** (for example a page behind a login): add an
+  `ignorePatterns` entry to `.markdown-link-check.json` in the same pull request
+  and say why in its description. Prefer fixing the link.
+
 ## Finding and picking up issues
 
 1. Browse the [issue tracker](https://github.com/<org>/zentrixpay/issues) and look for issues labeled **`good first issue`** or **`help wanted`** — these are ideal starting points.
@@ -126,7 +183,9 @@ Before opening a pull request, make sure the tests for every package you touched
 
 2. **Make your changes** and commit them following the [commit conventions](#commit-conventions).
 
-3. **Run the tests** for the packages you changed and make sure they pass.
+3. **Run the tests** for the packages you changed and make sure they pass. If you
+   touched any Markdown, also run `pnpm docs:links` (see
+   [Checking doc links](#checking-doc-links)).
 
 4. **Push your branch** and open a pull request against `main`.
 

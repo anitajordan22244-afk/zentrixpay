@@ -19,6 +19,10 @@ pnpm build          # produces mcp/dist/index.js
 Use an **absolute path** everywhere below. Most clients launch the server with
 an unpredictable working directory, so a relative path silently fails to start.
 
+On Windows, read [Windows notes](#windows-notes) first: it covers installing
+Node.js, writing Windows paths in these configs, and the PowerShell versions of
+the commands.
+
 Already connected to the server through one client and want to add it to
 another? Call the `zentrixpay_client_config` tool (pass `client`, e.g.
 `"cursor"`, or omit it for every client) — it emits the same blocks as this
@@ -175,6 +179,125 @@ Anything that can launch a stdio MCP server works with:
 
 ---
 
+## Windows notes
+
+Everything above works on Windows; only paths, shells and `PATH` handling
+differ.
+
+### Install Node.js and pnpm
+
+The server needs **Node.js 20 or newer**. In PowerShell:
+
+```powershell
+winget install OpenJS.NodeJS.LTS   # or the installer from https://nodejs.org
+corepack enable                    # provides pnpm (or: npm install -g pnpm)
+node -v                            # v20.x or newer
+```
+
+Open a **new** terminal after installing so the updated `PATH` is picked up.
+Then build as usual:
+
+```powershell
+cd zentrixpay\mcp
+pnpm install
+pnpm build          # produces mcp\dist\index.js
+```
+
+### Writing Windows paths in configs
+
+JSON treats `\` as an escape character, so `"C:\Users\you\..."` with single
+backslashes is **invalid JSON** and the client silently ignores the server.
+Use forward slashes, which Node.js accepts on Windows:
+
+```json
+{
+  "mcpServers": {
+    "zentrixpay": {
+      "command": "node",
+      "args": ["C:/Users/you/zentrixpay/mcp/dist/index.js"],
+      "env": {
+        "STELLAR_NETWORK": "testnet"
+      }
+    }
+  }
+}
+```
+
+Doubled backslashes (`"C:\\Users\\you\\zentrixpay\\mcp\\dist\\index.js"`) also
+work. Codex's TOML config accepts forward slashes too, or a single-quoted
+literal string (`args = ['C:\Users\you\zentrixpay\mcp\dist\index.js']`).
+
+To print the absolute path with forward slashes, run this from the repo root:
+
+```powershell
+(Resolve-Path mcp\dist\index.js).Path -replace '\\', '/'
+```
+
+### Claude Code in PowerShell
+
+PowerShell continues lines with a backtick, not `\`. The one-line form avoids
+the difference:
+
+```powershell
+claude mcp add zentrixpay --scope project --env STELLAR_NETWORK=testnet -- node C:/Users/you/zentrixpay/mcp/dist/index.js
+```
+
+### Claude Desktop config location
+
+The file is `%APPDATA%\Claude\claude_desktop_config.json`. To open it from
+PowerShell:
+
+```powershell
+notepad "$env:APPDATA\Claude\claude_desktop_config.json"
+```
+
+Fully quit Claude Desktop from the system tray (closing the window is not
+enough) and start it again after editing.
+
+### When the client cannot find `node`
+
+Desktop apps started from the Start menu do not always see the `PATH` of your
+terminal, especially with version managers such as nvm-windows or fnm. Put the
+full path to `node.exe` in `command` instead:
+
+```powershell
+(Get-Command node).Source -replace '\\', '/'   # e.g. C:/Program Files/nodejs/node.exe
+```
+
+```json
+{
+  "mcpServers": {
+    "zentrixpay": {
+      "command": "C:/Program Files/nodejs/node.exe",
+      "args": ["C:/Users/you/zentrixpay/mcp/dist/index.js"]
+    }
+  }
+}
+```
+
+### Environment variables in a shell
+
+Prefer the `env` block of the client config. To launch the server by hand for
+a quick test, PowerShell sets a variable for the session like this:
+
+```powershell
+$env:STELLAR_NETWORK = "testnet"
+node mcp\dist\index.js
+```
+
+(`set STELLAR_NETWORK=testnet` is the `cmd.exe` equivalent.)
+
+### State file on Windows
+
+`~` is your user profile, so the state file is
+`%USERPROFILE%\.zentrixpay\state.json` (for example
+`C:\Users\you\.zentrixpay\state.json`). Windows does not enforce the POSIX
+`0600` mode the server sets: the file is protected by your user profile's
+folder permissions instead. Do not put the repository or the state file in a
+folder shared with other accounts.
+
+---
+
 ## Environment variables
 
 Every variable is optional: with none set, the server targets Stellar **testnet**
@@ -327,15 +450,17 @@ server will read from. Run both after changing a config.
 
 ## Troubleshooting
 
-| Symptom                                             | Cause / fix                                                                                                    |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Client shows the server as failed                   | Path is wrong or `dist/` is not built. Run `pnpm build` in `mcp/`, use an absolute path.                       |
-| `Cannot find module …/dist/index.js`                | Same — the config points at `src/` or a stale path.                                                            |
-| Server exits at startup with a config error list    | A genuine env mismatch. The report names each variable and the expected value.                                 |
-| Tools appear but every call errors with `No wallet` | Run `zentrixpay_setup_wallet` first; state lives per OS user.                                                  |
-| Mainnet calls rejected with a guardrail message     | Expected — pass `confirmMainnet: true`, or set `ZENTRIXPAY_ALLOW_MAINNET=1`.                                   |
-| Node not found                                      | The client may not inherit your shell `PATH`. Use an absolute node path (`/usr/local/bin/node`).               |
-| Not sure if the install is correct                  | Call `zentrixpay_verify_install` — it checks Node.js version, env vars, and config locally (no network calls). |
+| Symptom                                             | Cause / fix                                                                                                               |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Client shows the server as failed                   | Path is wrong or `dist/` is not built. Run `pnpm build` in `mcp/`, use an absolute path.                                  |
+| `Cannot find module …/dist/index.js`                | Same — the config points at `src/` or a stale path.                                                                       |
+| Server exits at startup with a config error list    | A genuine env mismatch. The report names each variable and the expected value.                                            |
+| Tools appear but every call errors with `No wallet` | Run `zentrixpay_setup_wallet` first; state lives per OS user.                                                             |
+| Mainnet calls rejected with a guardrail message     | Expected — pass `confirmMainnet: true`, or set `ZENTRIXPAY_ALLOW_MAINNET=1`.                                              |
+| Node not found                                      | The client may not inherit your shell `PATH`. Use an absolute node path (`/usr/local/bin/node`).                          |
+| Windows: server never appears in the client         | Single backslashes in a JSON path make the file invalid. Use `C:/...` or `C:\\...` (see [Windows notes](#windows-notes)). |
+| Windows: `'node' is not recognized`                 | Open a new terminal after installing Node.js, or set `command` to the full `node.exe` path.                               |
+| Not sure if the install is correct                  | Call `zentrixpay_verify_install` — it checks Node.js version, env vars, and config locally (no network calls).            |
 
 ---
 

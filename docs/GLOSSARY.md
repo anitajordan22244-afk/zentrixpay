@@ -6,6 +6,9 @@ Core terms used throughout the ZentrixPay gateway documentation and codebase.
 
 ## A
 
+**Access Pass**
+: Time-limited access to one API for one wallet, bought with a single x402 payment to `POST /api/:id/pass`. The provider sets how long a pass lasts (between 1 hour and 30 days; 1 hour by default). The response is `{ passId, expiresAt, txHash?, message }`; buying again while a pass is active returns the existing pass ("Pass already active"). While the pass is active, calls from that wallet are not charged, but only when the call proves the wallet (signed `X-Access-*` headers or a signed x402 payment). Listed under [entitlements](#e).
+
 **Agent**
 : An autonomous AI system (e.g. Claude Code, Codex) that calls paid APIs through ZentrixPay, either via the [MCP server](#m) or directly over HTTP with an [x402-aware client](#x). Agents pay per call from a Stellar wallet, just like any other caller.
 
@@ -31,12 +34,25 @@ Core terms used throughout the ZentrixPay gateway documentation and codebase.
 **Correlation ID**
 : A short ID (`zp-<time>-<random>`) the MCP server mints per tool call and stamps on every audit-log entry and outbound request for that call. See [MCP correlation IDs](mcp-correlation-ids.md).
 
+**Credit Spend**
+: A call paid from a [prepaid credit](#p) balance instead of an x402 payment. The caller signs the request with the `X-Credit-Wallet`, `X-Credit-Timestamp`, `X-Credit-Nonce` and `X-Credit-Signature` headers; each signed request can be used once. One spend costs one credit. See [Prepaid API credits](api-prepaid-credits.md).
+
+---
+
+## E
+
+**Entitlement**
+: Something a wallet already holds that lets it call an API without a new payment: an active [access pass](#a) or a [prepaid credit](#p) balance. A wallet lists its own with `GET /payers/:address/entitlements`, signed with `X-Wallet-Timestamp` and `X-Wallet-Signature`; the response has `passes` (`passId`, `apiId`, `apiName`, `activeFrom`, `expiresAt`) and `credits` (`apiId`, `apiName`, `balance`, `updatedAt`, only balances of at least 1).
+
 ---
 
 ## F
 
 **Facilitator**
 : The x402 payment verification and settlement service (default `https://www.x402.org/facilitator`). The gateway asks it to `/verify` a payment before calling the upstream and to `/settle` it afterwards.
+
+**Free Call Quota**
+: The number of free calls a wallet gets per day on one API, set by the provider with `freeCallsPerDay` (`0`, the default, turns it off). Counted per UTC day and reset at midnight UTC. Like an [access pass](#a), it applies only when the call proves the wallet; anonymous calls always pay.
 
 **Freighter**
 : A browser wallet extension for Stellar, used by the web app via `@creit.tech/stellar-wallets-kit`.
@@ -88,6 +104,9 @@ Core terms used throughout the ZentrixPay gateway documentation and codebase.
 
 **Payment-Required Header**
 : A base64-encoded JSON header on 402 responses with the price, the provider's payout wallet, the USDC asset contract, the network and the payment scheme.
+
+**Prepaid Credit**
+: A balance of calls bought in advance for one API by one wallet. Each [credit spend](#c) uses one credit; when none are left the gateway answers `402` with "No prepaid call credits are available". Credits belong to that wallet and that API only. See [Prepaid API credits](api-prepaid-credits.md).
 
 **Provider**
 : Someone who sells APIs through the gateway. Registered with `POST /publishers` (the route name predates the gateway) and paid directly in USDC to their payout wallet on every charged call.
