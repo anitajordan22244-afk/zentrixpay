@@ -494,6 +494,7 @@ function decodeQueryPart(part: string): string {
 interface SettlementInfo {
   payer?: string;
   transaction?: string;
+  network?: string;
 }
 
 /** The settlement the x402 middleware reported on the response, if any. */
@@ -508,6 +509,8 @@ function settlementFrom(res: Response): SettlementInfo {
         typeof decoded?.transaction === "string" && decoded.transaction
           ? decoded.transaction
           : undefined,
+      network:
+        typeof decoded?.network === "string" && decoded.network ? decoded.network : undefined,
     };
   } catch {
     return {};
@@ -749,6 +752,23 @@ async function proxyHandler(req: Request, res: Response) {
       target.pathname.slice(new URL(api.upstreamUrl).pathname.replace(/\/+$/, "").length) || "/",
     );
     const durationMs = Date.now() - started;
+    // One structured outcome line per proxied call (#419). Same field names as
+    // the x402_settle logs; no payer address or payment payload.
+    const paidVia = res.locals.creditPayer ? "credit" : res.locals.accessPayer ? "access" : "x402";
+    getLogger().info(
+      {
+        event: "payment_settlement_outcome",
+        outcome: charged ? "charged" : "not_charged",
+        apiId: api.id,
+        callId,
+        paidVia,
+        responseStatus: res.statusCode,
+        ...(settlement.network ? { network: settlement.network } : {}),
+        ...(settlement.transaction ? { transaction: settlement.transaction } : {}),
+        durationMs,
+      },
+      charged ? "paid call settled" : "paid call not charged",
+    );
     recordApiCall({
       callId,
       apiId: api.id,
@@ -906,7 +926,8 @@ async function proxyHandler(req: Request, res: Response) {
   } satisfies StoredProxyResponse;
 
   const completeProxyIdempotency = res.locals.completeProxyIdempotency as
-    ((response: StoredProxyResponse) => Promise<void>) | undefined;
+    | ((response: StoredProxyResponse) => Promise<void>)
+    | undefined;
   if (completeProxyIdempotency && upstream.status < 400) {
     res.locals.preserveProxyIdempotencyClaim = true;
     await completeProxyIdempotency({

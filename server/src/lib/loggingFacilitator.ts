@@ -8,34 +8,17 @@ import type {
 import { getLogger } from "./logger.js";
 import { gatewayFacilitatorRequests, gatewaySettlementFailures } from "./metrics.js";
 import { withSpan } from "./spans.js";
+import {
+  facilitatorErrorFields,
+  paymentLogApiId,
+  settleResultFields,
+  verifyResultFields,
+} from "./settlementLog.js";
 
-function summarizeVerify(result: VerifyResponse): Record<string, unknown> {
-  const r = result as VerifyResponse & {
-    isValid?: boolean;
-    valid?: boolean;
-    invalidReason?: string;
-    error?: string;
-  };
-  return {
-    isValid: r.isValid ?? r.valid,
-    invalidReason: r.invalidReason,
-    error: r.error,
-  };
-}
-
-function summarizeSettle(result: SettleResponse): Record<string, unknown> {
-  const r = result as SettleResponse & {
-    success?: boolean;
-    error?: string;
-    transaction?: string;
-    txHash?: string;
-  };
-  return {
-    success: r.success,
-    error: r.error,
-    transaction: r.transaction,
-    txHash: r.txHash,
-  };
+/** Fields shared by every verify/settle log line (#419). */
+function baseFields(event: "x402_verify" | "x402_settle", network: string) {
+  const apiId = paymentLogApiId();
+  return { event, network, ...(apiId ? { apiId } : {}) };
 }
 
 export type FacilitatorFailureReason =
@@ -83,16 +66,17 @@ export function createLoggingFacilitatorClient(url: string): HTTPFacilitatorClie
     ): Promise<VerifyResponse> {
       const log = getLogger();
       const network = paymentRequirements.network;
-      log.info({ event: "x402_verify", phase: "start", network }, "x402 verify");
+      log.info({ ...baseFields("x402_verify", network), phase: "start" }, "x402 verify");
       try {
         const result = await withSpan("x402.facilitator.verify", { "x402.network": network }, () =>
           inner.verify(paymentPayload, paymentRequirements),
         );
+        const fields = verifyResultFields(result);
         log.info(
-          { event: "x402_verify", phase: "complete", network, ...summarizeVerify(result) },
+          { ...baseFields("x402_verify", network), phase: "complete", ...fields },
           "x402 verify",
         );
-        const rejected = summarizeVerify(result).isValid === false;
+        const rejected = fields.success === false;
         gatewayFacilitatorRequests.inc({
           operation: "verify",
           outcome: rejected ? "rejected" : "ok",
@@ -103,7 +87,12 @@ export function createLoggingFacilitatorClient(url: string): HTTPFacilitatorClie
         const reason = classifyFacilitatorError(err);
         gatewayFacilitatorRequests.inc({ operation: "verify", outcome: "error", reason });
         log.error(
-          { event: "x402_verify", phase: "error", network, reason, err },
+          {
+            ...baseFields("x402_verify", network),
+            phase: "error",
+            reason,
+            ...facilitatorErrorFields(err),
+          },
           "x402 verify failed",
         );
         throw err;
@@ -115,16 +104,18 @@ export function createLoggingFacilitatorClient(url: string): HTTPFacilitatorClie
     ): Promise<SettleResponse> {
       const log = getLogger();
       const network = paymentRequirements.network;
-      log.info({ event: "x402_settle", phase: "start", network }, "x402 settle");
+      log.info({ ...baseFields("x402_settle", network), phase: "start" }, "x402 settle");
       try {
         const result = await withSpan("x402.facilitator.settle", { "x402.network": network }, () =>
           inner.settle(paymentPayload, paymentRequirements),
         );
-        log.info(
-          { event: "x402_settle", phase: "complete", network, ...summarizeSettle(result) },
-          "x402 settle",
+        const fields = settleResultFields(result);
+        const rejected = fields.outcome === "rejected";
+        (rejected ? log.warn : log.info).call(
+          log,
+          { ...baseFields("x402_settle", network), phase: "complete", ...fields },
+          rejected ? "x402 settle rejected" : "x402 settle",
         );
-        const rejected = result.success === false;
         if (rejected) gatewaySettlementFailures.inc();
         gatewayFacilitatorRequests.inc({
           operation: "settle",
@@ -137,7 +128,12 @@ export function createLoggingFacilitatorClient(url: string): HTTPFacilitatorClie
         const reason = classifyFacilitatorError(err);
         gatewayFacilitatorRequests.inc({ operation: "settle", outcome: "error", reason });
         log.error(
-          { event: "x402_settle", phase: "error", network, reason, err },
+          {
+            ...baseFields("x402_settle", network),
+            phase: "error",
+            reason,
+            ...facilitatorErrorFields(err),
+          },
           "x402 settle failed",
         );
         throw err;

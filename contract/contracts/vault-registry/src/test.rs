@@ -11231,3 +11231,4 @@ include!("test/flag_details.rs");
 include!("test/payment_idempotency.rs");
 include!("test/stellar_wave_804_805_806_808.rs");
 include!("test/creator_index_repair.rs");
+include!("test/page_size_boundaries.rs");

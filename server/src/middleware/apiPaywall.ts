@@ -8,6 +8,7 @@ import { config } from "../config.js";
 import { paymentHeader, payerFromPayment } from "../lib/payer.js";
 import { verifiedPayerFromRequest } from "../lib/payerAccessProof.js";
 import { sharedX402ResourceServer } from "../lib/x402.js";
+import { runWithPaymentLogContext } from "../lib/settlementLog.js";
 import { logger } from "../lib/logger.js";
 
 type ApiRow = typeof apis.$inferSelect;
@@ -58,7 +59,8 @@ function buildMiddleware(api: ApiRow, options: ResolvedPaywallOptions) {
         ...(options.category !== undefined && { category: options.category }),
       });
 
-      return middleware(req, res, next);
+      // Facilitator verify/settle logs started by this call carry its apiId (#419).
+      return runWithPaymentLogContext(api.id, () => middleware(req, res, next));
     } catch (err) {
       return next(err);
     }
