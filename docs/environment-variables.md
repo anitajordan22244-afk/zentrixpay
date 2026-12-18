@@ -32,6 +32,25 @@ belong to the old resource vault. See
 
 ---
 
+## Web
+
+The web app (`web/`) is built with Vite, so only variables prefixed with
+`VITE_` are exposed to the browser, and they are inlined at **build** time:
+changing them requires a rebuild. Copy `web/.env.example` to `web/.env`.
+Never put secrets in a `VITE_` variable; anything here is public.
+
+| Variable               | Required | Default             | Description                                                                                                                      |
+| ---------------------- | -------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`         | no       | `""` (same origin)  | Base URL of the gateway server, e.g. `http://localhost:4021`. Read in `web/src/api/apis.ts` and `web/src/api/entitlements.ts`.    |
+| `VITE_STELLAR_NETWORK` | no       | `testnet`           | `testnet`, or `mainnet` / `public` / `pubnet`. Selects the wallet network passphrase, USDC balance lookup and explorer links.      |
+| `VITE_SENTRY_DSN`      | no       | — (Sentry disabled) | Sentry DSN for browser error reporting (`web/src/lib/sentry.ts`). Errors are only reported when it is set.                         |
+
+Vite also provides `MODE` (used as the Sentry environment) and `PROD` (lowers
+the Sentry trace sample rate to 20%). They come from the build mode and are not
+set by hand.
+
+---
+
 ## MCP limits
 
 ### MCP automatic payment ceiling

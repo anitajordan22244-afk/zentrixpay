@@ -110,4 +110,52 @@ describe("ApiDetailPage", () => {
     await screen.findByText("Weather API");
     expect(fetchApiById).toHaveBeenCalledWith("api1", expect.anything());
   });
+
+  it("shows the loading skeleton while the API is being fetched", async () => {
+    vi.mocked(fetchApiById).mockReturnValue(new Promise<PublicApi>(() => {}));
+    renderAt("/apis/api1");
+
+    const loading = screen.getByLabelText("Loading…");
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("heading", { name: "Weather API" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/API not found/i)).not.toBeInTheDocument();
+  });
+
+  it("replaces the loading skeleton with the API once it loads", async () => {
+    vi.mocked(fetchApiById).mockResolvedValue(weather);
+    renderAt("/apis/api1");
+
+    expect(await screen.findByRole("heading", { name: "Weather API" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading…")).not.toBeInTheDocument();
+  });
+
+  it("shows the server error message when the fetch fails", async () => {
+    vi.mocked(fetchApiById).mockRejectedValue(new Error("Upstream unavailable"));
+    renderAt("/apis/api1");
+
+    expect(await screen.findByText("Upstream unavailable")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /try it/i })).not.toBeInTheDocument();
+  });
+
+  it("falls back to a generic error message for non-Error rejections", async () => {
+    vi.mocked(fetchApiById).mockRejectedValue("boom");
+    renderAt("/apis/api1");
+
+    expect(
+      await screen.findByText("An unexpected error occurred. Please try again."),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a way back to the catalog from the not-found state", async () => {
+    vi.mocked(fetchApiById).mockRejectedValue(new Error("Not Found"));
+    renderAt("/apis/unknown-id");
+
+    expect(await screen.findByRole("heading", { name: /API not found/i })).toBeInTheDocument();
+    expect(screen.getByText("Not Found")).toBeInTheDocument();
+    const backLinks = screen.getAllByRole("link", { name: /back to catalog/i });
+    expect(backLinks.length).toBeGreaterThanOrEqual(1);
+    backLinks.forEach((link) => expect(link).toHaveAttribute("href", "/"));
+  });
+
 });

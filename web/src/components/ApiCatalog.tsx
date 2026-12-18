@@ -134,14 +134,14 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
         <h2 id="catalog-heading" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
           {t("catalog.heading")}
         </h2>
-        <div className="flex flex-col gap-2 sm:w-72">
+        <div className="flex w-full flex-col gap-2 sm:w-72">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("catalog.search_placeholder")}
             aria-label={t("catalog.search_label")}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 sm:py-2 sm:text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
           />
           <input
             type="text"
@@ -153,7 +153,7 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
             aria-label={t("catalog.tag_filter_label", {
               defaultValue: "Filter by tags (comma-separated; all must match)",
             })}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 sm:py-2 sm:text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
           />
           {activeTags.length > 0 && (
             <div className="flex flex-wrap gap-1" aria-label="Active tag filters">
@@ -172,7 +172,7 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
                           .join(", "),
                       )
                     }
-                    className="ml-0.5 text-indigo-500 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-100"
+                    className="-my-1 ml-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-indigo-500 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-100"
                   >
                     ×
                   </button>
@@ -224,11 +224,11 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
             {items.map((api) => (
               <li
                 key={api.id}
-                className="flex flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+                className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
               >
                 <div className="mb-1 flex items-start justify-between gap-2">
-                  <h3 className="font-semibold text-gray-900 dark:text-gray-100">{api.name}</h3>
-                  <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-sm font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+                  <h3 className="min-w-0 break-words font-semibold text-gray-900 dark:text-gray-100">{api.name}</h3>
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-2 py-0.5 text-sm font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
                     {api.price} USDC
                     <span className="font-normal text-indigo-500 dark:text-indigo-400">
                       {" "}
@@ -245,7 +245,7 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
                   </p>
                 )}
                 {api.description && (
-                  <p className="mb-3 line-clamp-3 text-sm text-gray-600 dark:text-gray-300">
+                  <p className="mb-3 line-clamp-3 break-words text-sm text-gray-600 dark:text-gray-300">
                     {api.description}
                   </p>
                 )}
@@ -271,16 +271,16 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
                       }}
                       aria-label={`Filter by tag: ${tag}`}
                       title={`Filter by #${tag}`}
-                      className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                      className="rounded bg-emerald-50 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
                     >
                       #{tag}
                     </button>
                   ))}
                 </div>
-                <div className="mt-auto flex gap-2">
+                <div className="mt-auto flex flex-wrap gap-2">
                   <button
                     onClick={() => onTry(api)}
-                    className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+                    className="min-h-[44px] flex-1 basis-full rounded-lg bg-indigo-600 px-3 py-2 text-sm sm:min-h-0 sm:basis-auto sm:py-1.5 font-medium text-white hover:bg-indigo-700"
                   >
                     {t("catalog.try_it")}
                   </button>
@@ -288,14 +288,14 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
                     <button
                       onClick={() => onView(api)}
                       aria-label={`Details for ${api.name}`}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+                      className="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 sm:min-h-0 sm:flex-none sm:py-1.5 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
                     >
                       Details
                     </button>
                   )}
                   <button
                     onClick={() => onCopy(api.proxyUrl)}
-                    className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+                    className="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 sm:min-h-0 sm:flex-none sm:py-1.5 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
                   >
                     {t("catalog.copy_url")}
                   </button>
@@ -319,7 +319,7 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
               <button
                 onClick={() => void loadMore()}
                 disabled={loadingMore}
-                className="rounded-lg border border-gray-300 px-5 py-2 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-60 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+                className="min-h-[44px] w-full rounded-lg border border-gray-300 px-5 py-2 text-sm sm:min-h-0 sm:w-auto text-gray-700 hover:bg-gray-100 disabled:opacity-60 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
               >
                 {loadingMore ? "Loading…" : moreError ? "Retry" : "Load more"}
               </button>
