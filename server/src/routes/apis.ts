@@ -83,7 +83,7 @@ import { chargedCallWebhookEntry } from "../services/webhookService.js";
 import { decryptSecret } from "../utils/secretBox.js";
 import { stroopsToUsdc, usdcToStroops } from "../utils/usdc.js";
 import { minimizeCallPath } from "../lib/callPath.js";
-import { getLogger } from "../lib/logger.js";
+import { getLogger, getRequestId } from "../lib/logger.js";
 import { withSpan } from "../lib/spans.js";
 import {
   gatewayChargedCalls,
@@ -781,6 +781,16 @@ async function proxyHandler(req: Request, res: Response) {
     );
   });
 
+  // Safe context for upstream failure logs: host only (the path and query may
+  // carry provider secrets), never headers or bodies.
+  const upstreamLogContext = () => ({
+    apiId: api.id,
+    requestId: getRequestId(),
+    method: req.method,
+    upstreamHost: target.host,
+    timeoutMs: upstreamOpts.timeoutMs,
+  });
+
   const upstreamOpts = {
     url: target,
     method: req.method,
@@ -805,8 +815,9 @@ async function proxyHandler(req: Request, res: Response) {
         getLogger().warn(
           {
             event: "api_upstream_stream_failed",
-            apiId: api.id,
+            ...upstreamLogContext(),
             kind: err.kind,
+            code: UPSTREAM_ERROR_CODES[err.kind],
             error: err.message,
           },
           "upstream stream failed before first byte; caller not charged",
@@ -847,7 +858,7 @@ async function proxyHandler(req: Request, res: Response) {
 
     upstream.stream.on("error", (err) => {
       getLogger().warn(
-        { event: "api_upstream_stream_error", apiId: api.id, error: err.message },
+        { event: "api_upstream_stream_error", ...upstreamLogContext(), error: err.message },
         "upstream stream error mid-flight",
       );
       if (!res.writableEnded) res.end();
@@ -873,7 +884,14 @@ async function proxyHandler(req: Request, res: Response) {
     gatewayUpstreamDuration.observe((performance.now() - upstreamStarted) / 1000);
     if (err instanceof UpstreamError) {
       getLogger().warn(
-        { event: "api_upstream_failed", apiId: api.id, kind: err.kind, error: err.message },
+        {
+          event: "api_upstream_failed",
+          ...upstreamLogContext(),
+          kind: err.kind,
+          code: UPSTREAM_ERROR_CODES[err.kind],
+          error: err.message,
+          elapsedMs: Math.round(performance.now() - upstreamStarted),
+        },
         "upstream call failed; caller not charged",
       );
       res

@@ -187,3 +187,77 @@ describe("fetchOpenApiSpec (#182)", () => {
     await expect(fetchOpenApiSpec("abc")).rejects.toThrow("No OpenAPI document for this API");
   });
 });
+
+describe("fetchOpenApiSpec — error paths (#390)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("passes the abort signal through to fetch", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+
+    await fetchOpenApiSpec("abc", controller.signal);
+
+    expect(fetchMock.mock.calls[0][1]).toEqual({ signal: controller.signal });
+  });
+
+  it("falls back to a generic message when the error body is not JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("<html>bad gateway</html>", { status: 502 })),
+    );
+
+    await expect(fetchOpenApiSpec("abc")).rejects.toThrow("Request failed (HTTP 502)");
+  });
+
+  it("falls back to a generic message when the error JSON has no error field", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: false }), { status: 500 })),
+    );
+
+    await expect(fetchOpenApiSpec("abc")).rejects.toThrow("Request failed (HTTP 500)");
+  });
+
+  it("joins structured validation errors into one message", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { id: { _errors: ["Invalid id"] } } }), {
+          status: 400,
+        }),
+      ),
+    );
+
+    await expect(fetchOpenApiSpec("abc")).rejects.toThrow("id: Invalid id");
+  });
+
+  it("propagates network failures", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    await expect(fetchOpenApiSpec("abc")).rejects.toThrow("Failed to fetch");
+  });
+
+  it("returns null for a 2xx response whose body is not JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not json", { status: 200 })));
+
+    await expect(fetchOpenApiSpec("abc")).resolves.toBeNull();
+  });
+
+  it("feeds a fetched spec straight into endpointsFromSpec", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ paths: { "/ping": { get: { summary: "Ping" } } } }), {
+          status: 200,
+        }),
+      ),
+    );
+
+    const endpoints = endpointsFromSpec(await fetchOpenApiSpec("abc"));
+
+    expect(endpoints.map((e) => `${e.method} ${e.path}`)).toEqual(["GET /ping"]);
+  });
+});
