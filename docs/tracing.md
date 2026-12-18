@@ -31,3 +31,23 @@ tracing is a no-op.
 3. Make a paid call, then open http://localhost:16686, pick the
    `zentrixpay-server` service, and open the newest trace. Filter by the
    `zentrixpay.api.id` tag to find calls to one API.
+
+## Correlating logs with `requestId`
+
+Every HTTP request gets a request ID: the incoming `x-request-id` header if
+the client sent one, otherwise a generated one. It is:
+
+- returned on the response as `x-request-id`;
+- added as `requestId` to every log line written while handling the request,
+  including the `http_request` access log;
+- added explicitly to the `unhandled_error` log written by the global error
+  handler (`server/src/middleware/errorHandler.ts`), which also reads it from
+  `res.locals.requestId` in case the error arrives outside the request's async
+  context;
+- returned in the body of a `500 Internal server error` response, as
+  `{ "error": "Internal server error", "requestId": "..." }`, so a caller can
+  quote it.
+
+To find everything about one failed call, search the logs for its
+`requestId`. When writing new error paths, log through `getLogger()` from
+`server/src/lib/logger.ts` rather than `console`, so the ID is attached.

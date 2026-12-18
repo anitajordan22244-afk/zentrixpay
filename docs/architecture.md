@@ -15,15 +15,15 @@ The gateway is the source of truth for **which APIs exist**, **what they cost**,
 
 ## Components
 
-| Component | Location | Responsibility |
-| --- | --- | --- |
-| **Express server** | `src/server.ts` | HTTP entrypoint. Routes requests, runs the paywall middleware, and forwards paid calls to upstreams. |
-| **x402 paywall** | `src/paywall.ts` | Implements the 402 challenge / signed-retry handshake. Builds `PAYMENT-REQUIRED`, validates `PAYMENT-SIGNATURE`, and emits `PAYMENT-RESPONSE`. |
-| **Pay-per-call proxy** | `src/proxy.ts` | Forwards the verified request to the provider's upstream URL, injecting provider secrets and enforcing SSRF guards. |
-| **Facilitator client** | `src/facilitator.ts` | Talks to the x402 facilitator to verify payment payloads and settle them on-chain. |
-| **Database layer** | `src/db/` | Postgres accessed via Drizzle ORM. Holds the `apis` and `api_calls` tables. |
-| **MCP server** | `src/mcp/` | Exposes the gateway's APIs as Model Context Protocol tools so agents can discover and call them. |
-| **Web app** | `web/` | Provider-facing UI for registering APIs, setting prices, and viewing call history. |
+| Component              | Location             | Responsibility                                                                                                                                 |
+| ---------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Express server**     | `src/server.ts`      | HTTP entrypoint. Routes requests, runs the paywall middleware, and forwards paid calls to upstreams.                                           |
+| **x402 paywall**       | `src/paywall.ts`     | Implements the 402 challenge / signed-retry handshake. Builds `PAYMENT-REQUIRED`, validates `PAYMENT-SIGNATURE`, and emits `PAYMENT-RESPONSE`. |
+| **Pay-per-call proxy** | `src/proxy.ts`       | Forwards the verified request to the provider's upstream URL, injecting provider secrets and enforcing SSRF guards.                            |
+| **Facilitator client** | `src/facilitator.ts` | Talks to the x402 facilitator to verify payment payloads and settle them on-chain.                                                             |
+| **Database layer**     | `src/db/`            | Postgres accessed via Drizzle ORM. Holds the `apis` and `api_calls` tables.                                                                    |
+| **MCP server**         | `src/mcp/`           | Exposes the gateway's APIs as Model Context Protocol tools so agents can discover and call them.                                               |
+| **Web app**            | `web/`               | Provider-facing UI for registering APIs, setting prices, and viewing call history.                                                             |
 
 ## Request and payment flow
 
@@ -76,6 +76,44 @@ sequenceDiagram
     end
 ```
 
+### Proxy flow at a glance
+
+The same flow as plain text, following one paid call through the middleware
+chain registered for `ANY /api/:id[/*path]` in `server/src/routes/apis.ts`:
+
+```text
+client
+  |  ANY /api/:id/<path>?<query>        (x-request-id echoed or generated)
+  v
+paywall
+  |  proxyTracking, proxyIpRateLimit, proxyBufferLimit   per-IP limits, buffer cap
+  |  loadProxiedApi, validateProxyPath                   API row from Postgres; 404 / 400
+  |  checkPayerAllowDeny, checkPayerAccess               allow/deny list; free quota or access pass
+  |  proxyIdempotency                                    Idempotency-Key: replay, never charge twice
+  |  spendSignedApiCredit                                prepaid credit instead of x402, if signed
+  |  apiPaywall                                          no payment -> 402 + PAYMENT-REQUIRED
+  |                                                      payment    -> facilitator verify
+  v
+proxy (proxyHandler)
+  |  build upstream URL from the API's base URL + <path>?<query>
+  |  SSRF guard on the resolved address; inject the provider secret
+  v
+upstream
+  |  response status + body (buffered, or streamed when allowed)
+  v
+settle
+  |  status < 400  -> facilitator settle -> PAYMENT-RESPONSE header, caller charged
+  |  status >= 400 -> not settled, caller not charged
+  v
+client  <- upstream status and body; the call is recorded in api_calls
+           (charged, tx hash, status) once the response finishes
+```
+
+Calls let through by an access pass, a free quota or a prepaid credit skip
+the x402 verify and settle steps but still go through the proxy and are
+recorded. Every step logs with the request's `requestId` (see
+[tracing.md](tracing.md)).
+
 ## Data model
 
 The gateway persists two tables in Postgres, defined with Drizzle.
@@ -84,33 +122,33 @@ The gateway persists two tables in Postgres, defined with Drizzle.
 
 The registry of paid APIs. Each row is one callable endpoint.
 
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | uuid / serial | Primary key. |
-| `slug` | text | URL-safe identifier used in `/api/:slug`. |
-| `name` | text | Human-readable name. |
-| `description` | text | Shown in the web app and MCP tool listing. |
-| `price` | numeric | Amount charged per call. |
-| `asset` | text | Payment asset (e.g. USDC). |
-| `network` | text | Chain / network identifier. |
-| `pay_to` | text | Recipient address for settlement. |
-| `upstream_url` | text | Provider endpoint the proxy forwards to. |
-| `upstream_secret` | text | Provider credential, injected by the proxy. Never returned to callers. |
-| `created_at` | timestamp | Row creation time. |
+| Column            | Type          | Notes                                                                  |
+| ----------------- | ------------- | ---------------------------------------------------------------------- |
+| `id`              | uuid / serial | Primary key.                                                           |
+| `slug`            | text          | URL-safe identifier used in `/api/:slug`.                              |
+| `name`            | text          | Human-readable name.                                                   |
+| `description`     | text          | Shown in the web app and MCP tool listing.                             |
+| `price`           | numeric       | Amount charged per call.                                               |
+| `asset`           | text          | Payment asset (e.g. USDC).                                             |
+| `network`         | text          | Chain / network identifier.                                            |
+| `pay_to`          | text          | Recipient address for settlement.                                      |
+| `upstream_url`    | text          | Provider endpoint the proxy forwards to.                               |
+| `upstream_secret` | text          | Provider credential, injected by the proxy. Never returned to callers. |
+| `created_at`      | timestamp     | Row creation time.                                                     |
 
 ### `api_calls`
 
 An append-only log of every call handled by the gateway.
 
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | uuid / serial | Primary key. |
-| `api_id` | fk → `apis.id` | Which API was called. |
-| `caller` | text | Caller identity / wallet address. |
-| `status` | integer | Upstream HTTP status code. |
-| `settled` | boolean | True only when the payment was settled. |
-| `tx_hash` | text | Settlement transaction hash, if settled. |
-| `created_at` | timestamp | When the call was handled. |
+| Column       | Type           | Notes                                    |
+| ------------ | -------------- | ---------------------------------------- |
+| `id`         | uuid / serial  | Primary key.                             |
+| `api_id`     | fk → `apis.id` | Which API was called.                    |
+| `caller`     | text           | Caller identity / wallet address.        |
+| `status`     | integer        | Upstream HTTP status code.               |
+| `settled`    | boolean        | True only when the payment was settled.  |
+| `tx_hash`    | text           | Settlement transaction hash, if settled. |
+| `created_at` | timestamp      | When the call was handled.               |
 
 ## Trust boundaries
 

@@ -1,14 +1,13 @@
-import express, { type Express, type Request, type Response, type NextFunction } from "express";
+import express, { type Express } from "express";
 import compression from "compression";
 import { config } from "./config.js";
 import { corsMiddleware } from "./cors.js";
 import { securityHeaders } from "./middleware/security.js";
-import { getLogger } from "./lib/logger.js";
 import { requestContextMiddleware } from "./middleware/requestContext.js";
 import { inFlightMiddleware } from "./middleware/inFlight.js";
 import { requestTimeout } from "./middleware/timeout.js";
 import { requestDurationMiddleware } from "./middleware/requestDuration.js";
-import { captureServerException } from "./lib/sentry.js";
+import { globalErrorHandler } from "./middleware/errorHandler.js";
 import healthRouter from "./routes/health.js";
 import publisherRouter from "./routes/publishers.js";
 import apisRouter from "./routes/apis.js";
@@ -45,12 +44,8 @@ export function createApp(): Express {
   // OpenAPI spec + Swagger UI (all envs; UI is CDN-based, no extra package needed)
   app.use(docsRouter);
 
-  // Global error handler
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    getLogger().error({ err, event: "unhandled_error" }, "unhandled error");
-    captureServerException(err);
-    res.status(500).json({ error: "Internal server error" });
-  });
+  // Global error handler: logs and returns the request's requestId (#406).
+  app.use(globalErrorHandler);
 
   return app;
 }

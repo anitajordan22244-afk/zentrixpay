@@ -15,6 +15,9 @@ function readIncomingRequestId(req: Request): string | undefined {
 export function requestContextMiddleware(req: Request, res: Response, next: NextFunction): void {
   const requestId = readIncomingRequestId(req) ?? createId();
   res.setHeader(REQUEST_ID_HEADER, requestId);
+  // Also keep it on res.locals so error paths can log it even outside the
+  // async context (#406).
+  if (res.locals) res.locals.requestId = requestId;
 
   runWithRequestContext(requestId, () => {
     const log = getLogger();

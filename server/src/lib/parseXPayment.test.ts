@@ -139,4 +139,129 @@ describe("parsePayerFromXPayment", () => {
       expect(parseError).toBeUndefined();
     });
   });
+
+  describe("missing or non-string input (#407)", () => {
+    it.each([
+      ["undefined", undefined],
+      ["null", null],
+      ["empty string", ""],
+    ])("returns neither payer nor error for %s", (_label, input) => {
+      expect(parsePayerFromXPayment(input)).toEqual({
+        payer: undefined,
+        parseError: undefined,
+      });
+    });
+
+    it("ignores a non-string value passed through from untyped callers", () => {
+      const result = parsePayerFromXPayment(123 as unknown as string);
+      expect(result).toEqual({ payer: undefined, parseError: undefined });
+    });
+
+    it("reports an empty header for whitespace-only input", () => {
+      const { payer, parseError } = parsePayerFromXPayment("   \t ");
+      expect(payer).toBeUndefined();
+      expect(parseError).toBe("Failed to decode: empty header");
+    });
+  });
+
+  describe("encoding variants (#407)", () => {
+    it("trims surrounding whitespace before decoding", () => {
+      const header = `  ${encode({ clientAddress: "GTRIMMED" })}\n`;
+      expect(parsePayerFromXPayment(header).payer).toBe("GTRIMMED");
+    });
+
+    it("accepts raw (non-base64) JSON as a fallback", () => {
+      const header = JSON.stringify({ payload: { authorization: { from: "0xraw" } } });
+      const { payer, parseError } = parsePayerFromXPayment(header);
+      expect(payer).toBe("0xraw");
+      expect(parseError).toBeUndefined();
+    });
+
+    it("accepts URL-safe base64", () => {
+      // Pick a payload whose standard base64 contains '+' or '/'.
+      const payload = { clientAddress: "G???>>>" };
+      const standard = encode(payload);
+      const urlSafe = standard.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      expect(urlSafe).not.toBe(standard);
+      expect(parsePayerFromXPayment(urlSafe).payer).toBe("G???>>>");
+    });
+
+    it("returns parseError for truncated base64 JSON", () => {
+      const header = encode({ clientAddress: "GTRUNCATED" }).slice(0, 12);
+      const { payer, parseError } = parsePayerFromXPayment(header);
+      expect(payer).toBeUndefined();
+      expect(parseError).toBe("Failed to decode: not valid base64-encoded JSON");
+    });
+  });
+
+  describe("non-object JSON values (#407)", () => {
+    it.each([
+      ["a string", '"GSTRING"'],
+      ["a number", "42"],
+      ["a boolean", "true"],
+    ])("returns parseError when the header decodes to %s", (_label, json) => {
+      const header = Buffer.from(json).toString("base64");
+      const { payer, parseError } = parsePayerFromXPayment(header);
+      expect(payer).toBeUndefined();
+      expect(parseError).toBe("Decoded header is not an object");
+    });
+  });
+
+  describe("missing or wrongly typed fields (#407)", () => {
+    it("returns no payer when payload is null", () => {
+      expect(parsePayerFromXPayment(encode({ payload: null }))).toEqual({
+        payer: undefined,
+        parseError: undefined,
+      });
+    });
+
+    it("returns no payer when payload has no authorization", () => {
+      const header = encode({ payload: { signature: "0xabc" } });
+      expect(parsePayerFromXPayment(header).payer).toBeUndefined();
+    });
+
+    it("skips a non-object authorization and falls back to clientAddress", () => {
+      const header = encode({
+        payload: { authorization: "GNOT_AN_OBJECT" },
+        clientAddress: "GFALLBACK",
+      });
+      expect(parsePayerFromXPayment(header).payer).toBe("GFALLBACK");
+    });
+
+    it("skips a non-string authorization.from and uses authorization.address", () => {
+      const header = encode({
+        payload: { authorization: { from: 12345, address: "GADDRESS" } },
+      });
+      expect(parsePayerFromXPayment(header).payer).toBe("GADDRESS");
+    });
+
+    it("ignores non-string address and clientAddress values", () => {
+      const header = encode({
+        payload: { authorization: { from: null, address: { nested: "x" } } },
+        clientAddress: ["GARRAY"],
+      });
+      expect(parsePayerFromXPayment(header)).toEqual({
+        payer: undefined,
+        parseError: undefined,
+      });
+    });
+
+    it("does not fall back to clientAddress when a transaction XDR is present", () => {
+      const header = encode({
+        clientAddress: "GLEGACY",
+        payload: { transaction: "AAAAAQAAAA..." },
+      });
+      expect(parsePayerFromXPayment(header)).toEqual({
+        payer: undefined,
+        parseError: undefined,
+      });
+    });
+
+    it("still uses authorization fields when a transaction XDR is also present", () => {
+      const header = encode({
+        payload: { transaction: "AAAAAQAAAA...", authorization: { address: "GAUTH" } },
+      });
+      expect(parsePayerFromXPayment(header).payer).toBe("GAUTH");
+    });
+  });
 });
