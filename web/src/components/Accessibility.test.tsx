@@ -6,11 +6,12 @@
  * serious accessibility violations (serious + critical).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { render, fireEvent } from "@testing-library/react";
 import { axe, toHaveNoViolations } from "jest-axe";
 import { ApiCatalog } from "./ApiCatalog.js";
 import { TryItModal } from "./TryItModal.js";
 import { ProviderDashboard } from "./ProviderDashboard.js";
+import { LanguageSwitcher } from "./LanguageSwitcher.js";
 import type { PublicApi, OwnerApi } from "../api/apis.js";
 import type { WalletState } from "../hooks/useWalletConnection.js";
 import { makeOwnerApi, makePublicApi } from "../test/fixtures.js";
@@ -173,6 +174,50 @@ describe("ProviderDashboard – axe (light mode, with API key)", () => {
     );
     // Give async data fetching a tick to settle
     await new Promise((r) => setTimeout(r, 0));
+    const results = await axe(container, axeOptions);
+    expect(results).toHaveNoViolations();
+  });
+});
+
+// ── LanguageSwitcher ──────────────────────────────────────────────────────────
+
+describe("LanguageSwitcher – accessibility", () => {
+  beforeEach(() => {
+    setDarkMode(false);
+    localStorage.clear();
+  });
+
+  it("exposes an accessible name", () => {
+    const { getByRole } = render(<LanguageSwitcher />);
+    const control = getByRole("combobox", { name: /language/i });
+    expect(control).toBeTruthy();
+  });
+
+  it("is keyboard focusable and activatable", () => {
+    const { getByRole } = render(<LanguageSwitcher />);
+    const control = getByRole("combobox", { name: /language/i });
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    fireEvent.change(control, { target: { value: "es" } });
+    expect((control as HTMLSelectElement).value).toBe("es");
+  });
+});
+
+describe("LanguageSwitcher – axe (light mode)", () => {
+  beforeEach(() => setDarkMode(false));
+
+  it("has no violations", async () => {
+    const { container } = render(<LanguageSwitcher />);
+    const results = await axe(container, axeOptions);
+    expect(results).toHaveNoViolations();
+  });
+});
+
+describe("LanguageSwitcher – axe (dark mode)", () => {
+  beforeEach(() => setDarkMode(true));
+
+  it("has no violations", async () => {
+    const { container } = render(<LanguageSwitcher />);
     const results = await axe(container, axeOptions);
     expect(results).toHaveNoViolations();
   });
