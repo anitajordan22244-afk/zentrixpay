@@ -203,12 +203,29 @@ can reconstruct the full audit trail from events alone.
 
 ### Future extensions
 
+The following items were explicitly deferred when this ADR was accepted. None
+of them have been implemented or decided since; each is tracked as a follow-up
+task below.
+
 - Per-resource `royalty_bps` override (stored on `Resource`) for creator-set
   royalties — can be added without changing `FeeConfig`.
 - A `FeeConfigHistory` query that replays past `setfee` events for the current
   effective config at any given ledger sequence.
 - Integration with a settlement contract that reads `get_fee_config()` and
   applies the split atomically in a single Soroban transaction.
+
+---
+
+## Follow-up tasks
+
+| # | Item | Status | Tracking |
+| - | ---- | ------ | -------- |
+| 1 | Per-resource `royalty_bps` override on `Resource` (Option B revisited) | Deferred — no product requirement yet | [Issue #387](https://github.com/mind-vault-1/mindvault/issues/387) |
+| 2 | `FeeConfigHistory` query replaying past `setfee` events | Deferred — indexer-side reconstruction is sufficient for now | [Issue #388](https://github.com/mind-vault-1/mindvault/issues/388) |
+| 3 | Settlement-contract integration applying `get_fee_config()` atomically | Deferred — blocked on settlement contract design | [Issue #389](https://github.com/mind-vault-1/mindvault/issues/389) |
+
+No open TODOs remain in this document. Any new deferred decision must be added
+to this table with a filed issue reference before the ADR is amended.
 
 ---
 

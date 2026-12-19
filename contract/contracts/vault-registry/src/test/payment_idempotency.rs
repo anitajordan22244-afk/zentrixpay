@@ -339,3 +339,121 @@ fn record_payment_idempotent_is_blocked_while_paused() {
         Err(Ok(Error::ContractPaused))
     );
 }
+
+#[test]
+fn repeated_payment_submissions_are_no_ops_after_the_first() {
+    // A caller that resubmits the same payment several times (e.g. a retry
+    // loop) must only ever write once: every subsequent call returns the
+    // original receipt, emits no event, and leaves `recorded_at` untouched.
+    let (env, creator, _admin, settler, client) = setup_with_settler();
+    let id = register_default(&env, &creator, &client, "idemrepeat");
+    let payer = Address::generate(&env);
+    let receipt_id = idem_str(&env, "idem-repeat");
+    let tx_hash = idem_str(&env, "0xidemrepeat");
+
+    let first =
+        client.record_payment_idempotent(&settler, &receipt_id, &id, &payer, &IDEMPOTENT_PRICE, &tx_hash);
+    let recorded_at = first.recorded_at;
+
+    for _ in 0..3 {
+        env.ledger().with_mut(|li| li.sequence_number += 5);
+        let again =
+            client.record_payment_idempotent(&settler, &receipt_id, &id, &payer, &IDEMPOTENT_PRICE, &tx_hash);
+        assert_eq!(again, first, "repeated submission must return the original receipt");
+        assert_eq!(again.recorded_at, recorded_at, "recorded_at must not change");
+        assert_eq!(
+            last_call_topics(&env),
+            std::vec::Vec::<std::string::String>::new(),
+            "repeated submission must not emit another payment event"
+        );
+    }
+    assert_eq!(client.get_payment(&receipt_id), first);
+}
+
+#[test]
+fn different_callers_reusing_a_receipt_id_are_rejected() {
+    // Two distinct settler/payer combinations must not be able to collide on a
+    // receipt id: the second caller is rejected and the stored receipt is left
+    // exactly as the first caller recorded it.
+    let (env, creator, _admin, settler, client) = setup_with_settler();
+    let id = register_default(&env, &creator, &client, "idemcallers");
+    let payer = Address::generate(&env);
+    let other_payer = Address::generate(&env);
+    let other_settler = Address::generate(&env);
+    let receipt_id = idem_str(&env, "idem-callers");
+    let tx_hash = idem_str(&env, "0xidemcallers");
+
+    let first =
+        client.record_payment_idempotent(&settler, &receipt_id, &id, &payer, &IDEMPOTENT_PRICE, &tx_hash);
+
+    // Same payer, different settler.
+    assert_eq!(
+        client.try_record_payment_idempotent(
+            &other_settler,
+            &receipt_id,
+            &id,
+            &payer,
+            &IDEMPOTENT_PRICE,
+            &tx_hash,
+        ),
+        Err(Ok(Error::NotSettler))
+    );
+    // Different payer, same settler.
+    assert_eq!(
+        client.try_record_payment_idempotent(
+            &settler,
+            &receipt_id,
+            &id,
+            &other_payer,
+            &IDEMPOTENT_PRICE,
+            &tx_hash,
+        ),
+        Err(Ok(Error::ReceiptAlreadyExists))
+    );
+    // Different payer and different settler.
+    assert_eq!(
+        client.try_record_payment_idempotent(
+            &other_settler,
+            &receipt_id,
+            &id,
+            &other_payer,
+            &IDEMPOTENT_PRICE,
+            &tx_hash,
+        ),
+        Err(Ok(Error::NotSettler))
+    );
+
+    assert_eq!(client.get_payment(&receipt_id), first);
+    assert_eq!(client.get_payment_receipt(&id, &payer), first);
+}
+
+#[test]
+fn retry_with_an_older_ledger_sequence_still_returns_the_stored_receipt() {
+    // The contract does not track per-caller nonces; idempotency is keyed on
+    // the receipt id and its arguments. A retry submitted at a later ledger
+    // sequence (i.e. carrying a "stale" sequence relative to the original
+    // write) is therefore still recognised as a retry and returns the stored
+    // receipt rather than being rejected.
+    let (env, creator, _admin, settler, client) = setup_with_settler();
+    let id = register_default(&env, &creator, &client, "idemnonce");
+    let payer = Address::generate(&env);
+    let receipt_id = idem_str(&env, "idem-nonce");
+    let tx_hash = idem_str(&env, "0xidemnonce");
+
+    let first =
+        client.record_payment_idempotent(&settler, &receipt_id, &id, &payer, &IDEMPOTENT_PRICE, &tx_hash);
+
+    // Advance the ledger so the retry's sequence is strictly greater than the
+    // one recorded on the receipt.
+    env.ledger().with_mut(|li| li.sequence_number += 100);
+    assert!(env.ledger().sequence() > first.recorded_at);
+
+    let retried =
+        client.record_payment_idempotent(&settler, &receipt_id, &id, &payer, &IDEMPOTENT_PRICE, &tx_hash);
+    assert_eq!(retried, first);
+    assert_eq!(retried.recorded_at, first.recorded_at);
+    assert_eq!(
+        last_call_topics(&env),
+        std::vec::Vec::<std::string::String>::new()
+    );
+}

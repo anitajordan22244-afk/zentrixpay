@@ -112,6 +112,43 @@ shared bounded view and is not included in the per-registration aggregate.
   `Resource`, `Index`, and `Count` in place for auditability — a retired
   resource keeps its ~1.5 KB `Resource` entry.
 
+## `api-registry` storage
+
+`api-registry` is a separate contract with its own `DataKey` enum and its own
+storage footprint. It is not covered by the `storage_footprint_report` test
+above (which only instruments `vault-registry`), so the numbers below are
+descriptive rather than budget-enforced.
+
+| Entry                | Map        | Shape                                   | Notes |
+| -------------------- | ---------- | --------------------------------------- | ----- |
+| `Resource`           | persistent | `Resource` struct keyed by resource id  | Same max-size shape as `vault-registry`'s `Resource`; the largest entry in the contract. |
+| `Count`              | instance   | `u32`                                   | Monotonic id counter; bumped with the instance TTL. |
+
+`api-registry` writes only these two entry classes: registrations write a
+`Resource` entry and bump `Count` in instance storage. There are no per-tag
+indexes, creator collections, receipts, leases, or role grants in this
+contract, so its per-registration footprint is dominated entirely by the
+`Resource` value (roughly the same ~1.6 KB max-size row as `vault-registry`).
+
+## Follow-up items
+
+Discrepancies found while reconciling this document with the code that need a
+code change rather than a doc edit:
+
+- **`api-registry` has no footprint budget.** The `storage_footprint_report`
+  test and `make footprint` target only cover `vault-registry`. Add an
+  equivalent report/budget for `api-registry` so its `Resource` and `Count`
+  entries are enforced the same way.
+- **`DataKey::DisputeFlag` is dead.** The variant exists in the `DataKey` enum
+  but is never written (the dispute flag lives on `Resource`). Remove the
+  variant, or document why it is retained, to keep the enum an accurate
+  inventory of stored entries.
+- **TTL bump coverage.** Confirm every persistent write path in both contracts
+  extends the entry's TTL (and the instance TTL for instance entries) so no
+  entry is written with a default TTL that would archive earlier than the
+  documented policy.
+=======
+
 ## Changing the numbers
 
 The budgets are deliberately close to the measured values (roughly 10 %
