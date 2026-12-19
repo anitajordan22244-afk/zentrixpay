@@ -5,6 +5,28 @@
 // entries whenever the filter dropped a slot and skips or repeats them when a
 // flag flips between pages. The `*_page` variants return the catalog index to
 // resume from (global scans) or an id-based cursor (creator / tag indexes).
+//
+// Paging invariants (property-test notes, #366):
+//
+// (a) Global scans (`list_page`, `list_listed_page`,
+//     `list_by_dispute_status_page`) return the *catalog index* to resume from,
+//     not a match count. Because the cursor advances past every scanned slot
+//     (matched or filtered out), filtered pages never skip or repeat entries
+//     even when flags flip between pages.
+// (b) Creator / tag indexes use `IdCursor` — `Start`,
+//     `After(position, last_id, created_at)` or `End` — so removals before or
+//     at the cursor do not skip surviving entries: the walk resumes from the
+//     first entry registered after the cursor's id.
+// (c) `next_cursor` is `None` (global scans) or `IdCursor::End` (id indexes)
+//     exactly when the walk is exhausted; otherwise it is the cursor to pass
+//     back in for the next page.
+// (d) A cursor past the end (e.g. `u32::MAX` for global scans, or an
+//     `IdCursor::After` with an unknown id) yields an empty page with an end
+//     cursor.
+// (e) `limit == 0` yields an empty page (and an end cursor for id indexes).
+//
+// The tests below exercise each invariant, including empty datasets, boundary
+// cursors (limit 1, final page exactly `limit` items) and out-of-range cursors.
 
 fn paging_setup<'a>() -> (Env, Address, Address, Address, VaultRegistryClient<'a>) {
     let (env, creator, admin, client) = setup_with_admin();
@@ -184,4 +206,112 @@ fn tag_page_uses_id_cursors_and_skips_tombstones() {
     let empty = client.list_by_tag_page(&String::from_str(&env, "nosuchtag"), &IdCursor::Start, &3u32);
     assert_eq!(empty.items.len(), 0);
     assert_eq!(empty.next_cursor, IdCursor::End);
+}
+
+#[test]
+fn empty_dataset_yields_empty_pages_with_end_cursors() {
+    let (env, creator, _admin, _moderator, client) = paging_setup();
+    let tag = String::from_str(&env, "Dataset");
+
+    // Global scans over an empty catalog.
+    let listed = client.list_listed_page(&0u32, &10u32);
+    assert_eq!(listed.items.len(), 0);
+    assert_eq!(listed.next_cursor, None);
+
+    let disputed = client.list_by_dispute_status_page(&true, &0u32, &10u32);
+    assert_eq!(disputed.items.len(), 0);
+    assert_eq!(disputed.next_cursor, None);
+
+    // Id-index scans over an empty index.
+    let by_creator = client.list_by_creator_page(&creator, &IdCursor::Start, &10u32);
+    assert_eq!(by_creator.items.len(), 0);
+    assert_eq!(by_creator.next_cursor, IdCursor::End);
+
+    let by_tag = client.list_by_tag_page(&tag, &IdCursor::Start, &10u32);
+    assert_eq!(by_tag.items.len(), 0);
+    assert_eq!(by_tag.next_cursor, IdCursor::End);
+}
+
+#[test]
+fn boundary_cursors_limit_one_and_exact_final_page() {
+    let (env, creator, _admin, moderator, client) = paging_setup();
+    for i in 0..3u32 {
+        let id = register_default(&env, &creator, &client, &format!("bnd{i}"));
+        client.flag_resource(&id, &moderator, &FlagReason::Spam);
+    }
+
+    // First page with limit 1.
+    let first = client.list_listed_page(&0u32, &1u32);
+    assert_eq!(ids_of(&env, &first.items), ["bnd0"]);
+    assert_eq!(first.next_cursor, Some(1));
+
+    // Final page has exactly `limit` items and still reports end-of-list.
+    let last = client.list_listed_page(&2u32, &1u32);
+    assert_eq!(ids_of(&env, &last.items), ["bnd2"]);
+    assert_eq!(last.next_cursor, None);
+
+    // Same boundary for the filtered global scan.
+    let first = client.list_by_dispute_status_page(&true, &0u32, &1u32);
+    assert_eq!(ids_of(&env, &first.items), ["bnd0"]);
+    assert_eq!(first.next_cursor, Some(1));
+    let last = client.list_by_dispute_status_page(&true, &2u32, &1u32);
+    assert_eq!(ids_of(&env, &last.items), ["bnd2"]);
+    assert_eq!(last.next_cursor, None);
+
+    // Id-index boundary: limit 1 walk ends with IdCursor::End.
+    let first = client.list_by_creator_page(&creator, &IdCursor::Start, &1u32);
+    assert_eq!(ids_of(&env, &first.items), ["bnd0"]);
+    let last = client.list_by_creator_page(&creator, &first.next_cursor, &1u32);
+    assert_eq!(ids_of(&env, &last.items), ["bnd1"]);
+    let last = client.list_by_creator_page(&creator, &last.next_cursor, &1u32);
+    assert_eq!(ids_of(&env, &last.items), ["bnd2"]);
+    assert_eq!(last.next_cursor, IdCursor::End);
+}
+
+#[test]
+fn out_of_range_cursors_yield_empty_pages_with_end_cursors() {
+    let (env, creator, _admin, _moderator, client) = paging_setup();
+    let tag = String::from_str(&env, "Dataset");
+    for i in 0..2u32 {
+        let id = String::from_str(&env, &format!("oor{i}"));
+        let mut tags = Vec::new(&env);
+        tags.push_back(tag.clone());
+        client.register(&creator, &id, &100i128, &String::from_str(&env, "ipfs://m"), &tags);
+    }
+
+    // Global scans with a cursor far past the end.
+    let listed = client.list_listed_page(&u32::MAX, &10u32);
+    assert_eq!(listed.items.len(), 0);
+    assert_eq!(listed.next_cursor, None);
+
+    let disputed = client.list_by_dispute_status_page(&true, &u32::MAX, &10u32);
+    assert_eq!(disputed.items.len(), 0);
+    assert_eq!(disputed.next_cursor, None);
+
+    // Id cursors pointing at an unknown id.
+    let unknown = IdCursor::After(0u32, String::from_str(&env, "no-such-id"), 0u64);
+    let by_creator = client.list_by_creator_page(&creator, &unknown, &10u32);
+    assert_eq!(by_creator.items.len(), 0);
+    assert_eq!(by_creator.next_cursor, IdCursor::End);
+
+    let by_tag = client.list_by_tag_page(&tag, &unknown, &10u32);
+    assert_eq!(by_tag.items.len(), 0);
+    assert_eq!(by_tag.next_cursor, IdCursor::End);
+}
+
+#[test]
+fn zero_limit_yields_empty_pages_for_global_scans() {
+    let (env, creator, _admin, moderator, client) = paging_setup();
+    for i in 0..3u32 {
+        let id = register_default(&env, &creator, &client, &format!("zlm{i}"));
+        client.flag_resource(&id, &moderator, &FlagReason::Spam);
+    }
+
+    let listed = client.list_listed_page(&0u32, &0u32);
+    assert_eq!(listed.items.len(), 0);
+    assert_eq!(listed.next_cursor, None);
+
+    let disputed = client.list_by_dispute_status_page(&true, &0u32, &0u32);
+    assert_eq!(disputed.items.len(), 0);
+    assert_eq!(disputed.next_cursor, None);
 }

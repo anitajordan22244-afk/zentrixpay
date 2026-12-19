@@ -1,6 +1,37 @@
 # ZentrixPay Contracts (Soroban)
 
-Soroban smart contracts for ZentrixPay. Today there is one:
+Soroban smart contracts for ZentrixPay. Today there are two:
+
+- `vault-registry` — the full-featured registry (documented below).
+- `api-registry` — a slim registry for API-facing deployments.
+
+## `api-registry`
+
+A slim, API-facing registry contract. It exposes the core resource lifecycle
+without the vault-specific machinery, and is intended for deployments that only
+need a minimal on-chain catalog.
+
+### Entrypoints
+
+| Function | Auth | Description |
+| -------- | ---- | ----------- |
+| `register(creator, id, price, metadata, tags)` | `creator` | Register a new resource. |
+| `set_price(id, new_price)` | `creator` | Update the resource price. |
+| `get(id)` | — | Read a resource record. |
+| `exists(id)` | — | Check whether a resource id is registered. |
+| `count()` | — | Total number of registered resources. |
+
+### Relationship to `vault-registry`
+
+`api-registry` deliberately shares function names, argument order, and error
+codes with `vault-registry`, so clients can target either contract with the
+same call shapes. It **omits** the vault features: leases, disputes,
+royalties, moderation, and payment/receipt recording. It also **does not store
+tags** — the `tags` argument is accepted for signature compatibility but is not
+persisted.
+
+See [`contracts/api-registry/README.md`](contracts/api-registry/README.md) for
+the full interface, storage layout, and event documentation.
 
 ## `vault-registry`
 

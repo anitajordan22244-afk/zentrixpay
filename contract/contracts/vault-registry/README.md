@@ -317,6 +317,28 @@ stellar contract invoke \
   --creator GB6LGS25QN3DFNXKFWCTKB3FMKZFLW7OIKCX6HJKKIEPV3H2JJKBIMHV
 ```
 
+### Cursor paging invariants
+
+The paging behavior is specified by the property tests in
+[`src/test/cursor_paging.rs`](src/test/cursor_paging.rs); treat that file as the
+executable specification. The invariants it verifies are:
+
+- **Global `*_page` variants return catalog-index cursors, not match counts.**
+  `list_page`, `list_listed_page` and `list_by_dispute_status_page` advance the
+  cursor over the global catalog index, so a filtered walk neither skips nor
+  repeats entries when `listed` or `dispute_flag` changes between pages.
+- **Creator and tag `*_page` variants use `IdCursor`.** The cursor is
+  `IdCursor::Start`, `IdCursor::After(position, last_id, created_at)` or
+  `IdCursor::End`. Because the cursor is anchored to the last returned entry
+  rather than to a numeric offset, removals before or at the cursor do not
+  cause surviving entries to be skipped.
+- **End-of-list signalling.** `next_cursor` is `None` (or `IdCursor::End` for
+  the `IdCursor` variants) exactly when the returned page reaches the end of
+  the list; it is never `None` while more entries remain.
+- **Out-of-range cursors and `limit = 0`** return an empty page with an end
+  cursor rather than panicking or wrapping around.
+- **Empty datasets** return an empty page with an end cursor.
+
 ### Writing (requires a funded identity and network fees)
 
 ```bash
@@ -708,6 +730,15 @@ let catalog_page = client.list_page(&0u32, &10u32); // CatalogPage
 if let Some(next) = catalog_page.next_cursor {
     let second = client.list_page(&next, &10u32);
 }
+
+// Paging invariants (see src/test/cursor_paging.rs for the executable spec):
+// - global *_page variants return catalog-index cursors, not match counts, so
+//   filtered walks neither skip nor repeat when flags/delisting change;
+// - creator/tag *_page variants use IdCursor (Start / After / End), so removals
+//   before or at the cursor do not skip surviving entries;
+// - next_cursor is None / IdCursor::End exactly at end-of-list;
+// - out-of-range cursors and limit 0 return an empty page;
+// - empty datasets return an empty page with an end cursor.
 
 // Listed resources only (skip delisted)
 let listed = client.list_listed(&0u32, &20u32);

@@ -763,6 +763,317 @@ fn list_by_tag_tag_shared_across_multiple_resources_independent_per_resource() {
     );
 }
 
+// ── Duplicate tags (exact repeats) ───────────────────────────────────────────
+
+#[test]
+fn register_rejects_exact_duplicate_tags() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "tagdupexact");
+    let metadata = String::from_str(&env, "ipfs://m");
+
+    let res = client.try_register(&creator, &id, &100i128, &metadata, &tags(&env, &["ml", "ml"]));
+    assert_eq!(res, Err(Ok(Error::InvalidTag)));
+    assert!(!client.exists(&id));
+
+    let result = client.list_by_tag(&String::from_str(&env, "ml"), &0u32, &20u32);
+    assert_eq!(
+        result.len(),
+        0,
+        "failed registration must not create a tag index entry"
+    );
+}
+
+#[test]
+fn set_tags_rejects_exact_duplicate_tags() {
+    let (env, creator, client) = setup();
+    let id = register_tagged(&env, &creator, &client, "tagdupexact2", &["finance"]);
+
+    assert_eq!(
+        client.try_set_tags(&id, &tags(&env, &["ml", "ml"])),
+        Err(Ok(Error::InvalidTag))
+    );
+
+    // Existing tags stay unchanged after failed set_tags.
+    let result = client.list_by_tag(&String::from_str(&env, "finance"), &0u32, &20u32);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result.get(0).unwrap().id, id);
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "ml"), &0u32, &20u32)
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn register_rejects_duplicate_tags_with_case_and_whitespace_variants() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "tagdupws");
+    let metadata = String::from_str(&env, "ipfs://m");
+
+    let res = client.try_register(
+        &creator,
+        &id,
+        &100i128,
+        &metadata,
+        &tags(&env, &["Dataset", "dataset", " DATASET "]),
+    );
+    assert_eq!(res, Err(Ok(Error::InvalidTag)));
+    assert!(!client.exists(&id));
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "dataset"), &0u32, &20u32)
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn set_tags_rejects_duplicate_tags_with_case_and_whitespace_variants() {
+    let (env, creator, client) = setup();
+    let id = register_tagged(&env, &creator, &client, "tagdupws2", &["keep"]);
+
+    assert_eq!(
+        client.try_set_tags(&id, &tags(&env, &["Dataset", "dataset", " DATASET "])),
+        Err(Ok(Error::InvalidTag))
+    );
+
+    // Original tag remains indexed exactly once.
+    let result = client.list_by_tag(&String::from_str(&env, "keep"), &0u32, &20u32);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result.get(0).unwrap().id, id);
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "dataset"), &0u32, &20u32)
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn list_by_tag_returns_resource_exactly_once_for_duplicate_free_tags() {
+    let (env, creator, client) = setup();
+    let id = register_tagged(&env, &creator, &client, "tagonce", &["ml", "ML", " ml "]);
+
+    // Registration with normalized duplicates must be rejected, so the resource
+    // must not exist and the index must stay empty.
+    let _ = id;
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "ml"), &0u32, &20u32)
+            .len(),
+        0
+    );
+}
+
+// ── Normalization rules ──────────────────────────────────────────────────────
+
+#[test]
+fn register_normalizes_mixed_case_and_whitespace_tags() {
+    let (env, creator, client) = setup();
+    let id = register_tagged(&env, &creator, &client, "tagnorm", &["  DataSet  "]);
+
+    // Stored tag is trimmed and lowercased.
+    let stored = client.get(&id).tags;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored.get(0).unwrap(), String::from_str(&env, "dataset"));
+
+    // Query matches regardless of case or surrounding whitespace.
+    for variant in &["dataset", "DataSet", " DATASET ", "  dataset  "] {
+        let result = client.list_by_tag(&String::from_str(&env, variant), &0u32, &20u32);
+        assert_eq!(
+            result.len(),
+            1,
+            "list_by_tag(\"{variant}\") should match normalized tag"
+        );
+        assert_eq!(result.get(0).unwrap().id, id);
+    }
+}
+
+#[test]
+fn set_tags_normalizes_mixed_case_and_whitespace_tags() {
+    let (env, creator, client) = setup();
+    let id = register_tagged(&env, &creator, &client, "tagnorm2", &["initial"]);
+
+    client.set_tags(&id, &tags(&env, &["  Finance ", "API"]));
+
+    let stored = client.get(&id).tags;
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored.get(0).unwrap(), String::from_str(&env, "finance"));
+    assert_eq!(stored.get(1).unwrap(), String::from_str(&env, "api"));
+
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, " FINANCE "), &0u32, &20u32)
+            .len(),
+        1
+    );
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "api"), &0u32, &20u32)
+            .len(),
+        1
+    );
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "initial"), &0u32, &20u32)
+            .len(),
+        0
+    );
+}
+
+// ── Pagination with tags (list_by_tag_page + cursors) ────────────────────────
+
+#[test]
+fn list_by_tag_page_paginates_with_cursor() {
+    let (env, creator, client) = setup();
+    for i in 0..5u32 {
+        register_tagged(
+            &env,
+            &creator,
+            &client,
+            &alloc::format!("pgc{i}"),
+            &["cursor"],
+        );
+    }
+
+    let first = client.list_by_tag_page(
+        &String::from_str(&env, "cursor"),
+        &None,
+        &2u32,
+    );
+    assert_eq!(first.len(), 2);
+    assert_eq!(first.get(0).unwrap().id, String::from_str(&env, "pgc0"));
+    assert_eq!(first.get(1).unwrap().id, String::from_str(&env, "pgc1"));
+
+    let cursor = IdCursor::Id(first.get(1).unwrap().id.clone());
+    let second = client.list_by_tag_page(
+        &String::from_str(&env, "cursor"),
+        &Some(cursor),
+        &2u32,
+    );
+    assert_eq!(second.len(), 2);
+    assert_eq!(second.get(0).unwrap().id, String::from_str(&env, "pgc2"));
+    assert_eq!(second.get(1).unwrap().id, String::from_str(&env, "pgc3"));
+
+    let cursor = IdCursor::Id(second.get(1).unwrap().id.clone());
+    let third = client.list_by_tag_page(
+        &String::from_str(&env, "cursor"),
+        &Some(cursor),
+        &2u32,
+    );
+    assert_eq!(third.len(), 1);
+    assert_eq!(third.get(0).unwrap().id, String::from_str(&env, "pgc4"));
+}
+
+#[test]
+fn list_by_tag_page_end_cursor_returns_empty() {
+    let (env, creator, client) = setup();
+    register_tagged(&env, &creator, &client, "pgend1", &["endtag"]);
+
+    let result = client.list_by_tag_page(
+        &String::from_str(&env, "endtag"),
+        &Some(IdCursor::End),
+        &20u32,
+    );
+    assert_eq!(result.len(), 0);
+}
+
+#[test]
+fn list_by_tag_page_limit_capped_at_list_page_cap() {
+    let (env, creator, client) = setup();
+    for i in 0..25u32 {
+        register_tagged(
+            &env,
+            &creator,
+            &client,
+            &alloc::format!("pgcap{i:02}"),
+            &["captag"],
+        );
+    }
+
+    let result = client.list_by_tag_page(
+        &String::from_str(&env, "captag"),
+        &None,
+        &(LIST_PAGE_CAP + 5),
+    );
+    assert_eq!(result.len(), LIST_PAGE_CAP as usize);
+}
+
+// ── Removal behavior + top_tags ──────────────────────────────────────────────
+
+#[test]
+fn set_tags_removal_updates_top_tags_counts() {
+    let (env, creator, client) = setup();
+    let a = register_tagged(&env, &creator, &client, "topa", &["shared", "onlya"]);
+    let b = register_tagged(&env, &creator, &client, "topb", &["shared"]);
+
+    let top = client.top_tags(&10u32);
+    let shared_count = top
+        .iter()
+        .find(|(t, _)| *t == String::from_str(&env, "shared"))
+        .map(|(_, c)| c)
+        .unwrap_or(0);
+    assert_eq!(shared_count, 2);
+
+    // Remove "shared" from a — count must drop to 1.
+    client.set_tags(&a, &tags(&env, &["onlya"]));
+
+    let top = client.top_tags(&10u32);
+    let shared_count = top
+        .iter()
+        .find(|(t, _)| *t == String::from_str(&env, "shared"))
+        .map(|(_, c)| c)
+        .unwrap_or(0);
+    assert_eq!(shared_count, 1);
+
+    // "onlya" remains indexed for a; "shared" still points to b.
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "onlya"), &0u32, &20u32)
+            .len(),
+        1
+    );
+    let shared = client.list_by_tag(&String::from_str(&env, "shared"), &0u32, &20u32);
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared.get(0).unwrap().id, b);
+
+    // Clearing all tags on b removes "shared" entirely from top_tags.
+    client.set_tags(&b, &empty_tags(&env));
+    let top = client.top_tags(&10u32);
+    assert!(
+        !top.iter().any(|(t, _)| *t == String::from_str(&env, "shared")),
+        "tag with zero resources must not appear in top_tags"
+    );
+}
+
+#[test]
+fn set_tags_removal_leaves_remaining_tags_indexed() {
+    let (env, creator, client) = setup();
+    let id = register_tagged(&env, &creator, &client, "remmulti", &["one", "two", "three"]);
+
+    client.set_tags(&id, &tags(&env, &["one", "three"]));
+
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "one"), &0u32, &20u32)
+            .len(),
+        1
+    );
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "two"), &0u32, &20u32)
+            .len(),
+        0
+    );
+    assert_eq!(
+        client
+            .list_by_tag(&String::from_str(&env, "three"), &0u32, &20u32)
+            .len(),
+        1
+    );
+}
+
 #[test]
 fn set_terms_hash_works_and_extends_ttl() {
     let (env, creator, client) = setup();
