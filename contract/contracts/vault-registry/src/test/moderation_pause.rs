@@ -676,3 +676,151 @@ fn resource_includes_schema_version() {
         "Resource from list_by_creator() must include RESOURCE_SCHEMA_VERSION"
     );
 }
+
+// ── Integration-style pause/unpause flows with payments and listings ─────────
+
+#[test]
+fn pause_blocks_settle_payment() {
+    let (env, creator, admin, settler, client) = setup_with_settler();
+    let id = register_default(&env, &creator, &client, "pausedsettle");
+    let payer = Address::generate(&env);
+    let receipt = String::from_str(&env, "rcptpausedsettle");
+
+    client.record_payment(
+        &settler,
+        &receipt,
+        &id,
+        &payer,
+        &1_000_000i128,
+        &String::from_str(&env, "txhash"),
+    );
+
+    client.set_paused(&admin, &true);
+    let res = client.try_settle_payment(&settler, &receipt);
+    assert_eq!(res, Err(Ok(Error::ContractPaused)));
+
+    // Receipt must remain unsettled while paused.
+    let stored = client.get_payment_receipt(&id, &payer);
+    assert!(!stored.settled);
+}
+
+#[test]
+fn pause_blocks_list_resource() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "pausedlistres");
+
+    client.set_paused(&admin, &true);
+    let res = client.try_list_resource(&id);
+    assert_eq!(res, Err(Ok(Error::ContractPaused)));
+    assert!(!client.get(&id).listed);
+}
+
+#[test]
+fn pause_unpause_payment_flow_roundtrip() {
+    let (env, creator, admin, settler, client) = setup_with_settler();
+    let id = register_default(&env, &creator, &client, "pausepayflow");
+    let payer = Address::generate(&env);
+    let receipt = String::from_str(&env, "rcptpayflow");
+
+    // Pause: recording a payment must fail.
+    client.set_paused(&admin, &true);
+    let res = client.try_record_payment(
+        &settler,
+        &receipt,
+        &id,
+        &payer,
+        &500i128,
+        &String::from_str(&env, "txhash"),
+    );
+    assert_eq!(res, Err(Ok(Error::ContractPaused)));
+
+    // Unpause: recording and settling the payment must succeed.
+    client.set_paused(&admin, &false);
+    client.record_payment(
+        &settler,
+        &receipt,
+        &id,
+        &payer,
+        &500i128,
+        &String::from_str(&env, "txhash"),
+    );
+    let stored = client.get_payment_receipt(&id, &payer);
+    assert_eq!(stored.amount, 500i128);
+    assert!(!stored.settled);
+
+    client.settle_payment(&settler, &receipt);
+    let stored = client.get_payment_receipt(&id, &payer);
+    assert!(stored.settled);
+}
+
+#[test]
+fn pause_unpause_listing_flow_roundtrip() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "pauselistflow");
+
+    // Pause: delisting must fail and the resource stays listed.
+    client.set_paused(&admin, &true);
+    let res = client.try_delist(&id);
+    assert_eq!(res, Err(Ok(Error::ContractPaused)));
+    assert!(client.get(&id).listed);
+
+    // Unpause: delist then re-list must succeed.
+    client.set_paused(&admin, &false);
+    client.delist(&id);
+    assert!(!client.get(&id).listed);
+    assert_eq!(client.list_listed(&0u32, &10u32).len(), 0);
+
+    client.list_resource(&id);
+    assert!(client.get(&id).listed);
+    let listed = client.list_listed(&0u32, &10u32);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0).unwrap().id, id);
+}
+
+#[test]
+fn pause_keeps_listing_queries_consistent_and_unpause_restores_writes() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let listed_id = register_default(&env, &creator, &client, "pauselistq0");
+    let unlisted_id = register_default(&env, &creator, &client, "pauselistq1");
+    client.delist(&unlisted_id);
+
+    client.set_paused(&admin, &true);
+
+    // Read-only listing queries keep working while paused.
+    assert!(client.is_paused());
+    let listed = client.list_listed(&0u32, &10u32);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0).unwrap().id, listed_id);
+
+    let page = client.list_page(&0u32, &10u32);
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items.get(0).unwrap().id, listed_id);
+    assert_eq!(page.items.get(1).unwrap().id, unlisted_id);
+
+    let by_creator = client.list_by_creator(&creator, &0u32, &10u32);
+    assert_eq!(by_creator.len(), 2);
+    assert_eq!(client.count(), 2);
+
+    // Writes are still blocked while paused.
+    let res = client.try_list_resource(&unlisted_id);
+    assert_eq!(res, Err(Ok(Error::ContractPaused)));
+    let res = client.try_delist(&listed_id);
+    assert_eq!(res, Err(Ok(Error::ContractPaused)));
+
+    // Unpause and confirm state is consistent and writes succeed.
+    client.set_paused(&admin, &false);
+    assert!(!client.is_paused());
+
+    client.list_resource(&unlisted_id);
+    client.delist(&listed_id);
+
+    let listed = client.list_listed(&0u32, &10u32);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0).unwrap().id, unlisted_id);
+
+    let page = client.list_page(&0u32, &10u32);
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items.get(0).unwrap().id, listed_id);
+    assert_eq!(page.items.get(1).unwrap().id, unlisted_id);
+    assert_eq!(client.count(), 2);
+}

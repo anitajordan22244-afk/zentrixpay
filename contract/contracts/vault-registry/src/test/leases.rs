@@ -330,3 +330,135 @@ fn lease_writes_respect_the_emergency_pause() {
     assert!(!client.lease_is_active(&id, &holder));
     assert_eq!(client.lease_price(&id, &LeaseTier::Hour), 100i128);
 }
+
+#[test]
+fn lease_activity_boundaries_are_exact_at_expiry_ledger() {
+    let (env, creator, settler, holder, client) = lease_setup();
+    let id = register_priced(&env, &creator, &client, "leaseexp", 100i128);
+    env.ledger().set_sequence_number(200);
+    client.record_lease(
+        &settler,
+        &holder,
+        &id,
+        &LeaseTier::Hour,
+        &100i128,
+        &String::from_str(&env, "tx"),
+    );
+    let expiry = 200 + LEASE_HOUR_LEDGERS;
+    assert_eq!(client.get_lease(&id, &holder).expiry_ledger, expiry);
+
+    // One ledger before expiry: still active.
+    env.ledger().set_sequence_number(expiry - 1);
+    assert!(client.lease_is_active(&id, &holder));
+
+    // Exactly at expiry_ledger: no longer active.
+    env.ledger().set_sequence_number(expiry);
+    assert!(!client.lease_is_active(&id, &holder));
+
+    // One ledger after expiry: still inactive.
+    env.ledger().set_sequence_number(expiry + 1);
+    assert!(!client.lease_is_active(&id, &holder));
+
+    // The stored record is untouched by expiry.
+    let stored = client.get_lease(&id, &holder);
+    assert_eq!(stored.state, LeaseState::Active);
+    assert_eq!(stored.expiry_ledger, expiry);
+}
+
+#[test]
+fn renewal_is_rejected_while_active_and_allowed_at_expiry_boundary() {
+    let (env, creator, settler, holder, client) = lease_setup();
+    let id = register_priced(&env, &creator, &client, "leaserenew", 100i128);
+    let tx = String::from_str(&env, "tx");
+    env.ledger().set_sequence_number(300);
+    client.record_lease(&settler, &holder, &id, &LeaseTier::Hour, &100i128, &tx);
+    let expiry = 300 + LEASE_HOUR_LEDGERS;
+
+    // One ledger before expiry: renewal rejected, state unchanged.
+    env.ledger().set_sequence_number(expiry - 1);
+    assert_eq!(
+        client.try_buy_lease(&holder, &id, &LeaseTier::Day, &500i128, &tx),
+        Err(Ok(Error::AlreadyRegistered))
+    );
+    let unchanged = client.get_lease(&id, &holder);
+    assert_eq!(unchanged.tier, LeaseTier::Hour);
+    assert_eq!(unchanged.expiry_ledger, expiry);
+    assert_eq!(unchanged.state, LeaseState::Active);
+
+    // Exactly at expiry: renewal is accepted and starts a fresh window.
+    env.ledger().set_sequence_number(expiry);
+    let renewed = client.buy_lease(&holder, &id, &LeaseTier::Day, &500i128, &tx);
+    assert_eq!(renewed.tier, LeaseTier::Day);
+    assert_eq!(renewed.start_ledger, expiry);
+    assert_eq!(renewed.expiry_ledger, expiry + LEASE_DAY_LEDGERS);
+    assert_eq!(renewed.state, LeaseState::Pending);
+    assert!(!client.lease_is_active(&id, &holder));
+
+    // Settling the renewal activates it from the new window.
+    let settled = client.settle_lease(&settler, &id, &holder);
+    assert_eq!(settled.state, LeaseState::Active);
+    assert!(client.lease_is_active(&id, &holder));
+    env.ledger().set_sequence_number(expiry + LEASE_DAY_LEDGERS);
+    assert!(!client.lease_is_active(&id, &holder));
+}
+
+#[test]
+fn unauthorized_callers_cannot_buy_settle_record_or_revoke_leases() {
+    let (env, creator, settler, holder, client) = lease_setup();
+    let id = register_priced(&env, &creator, &client, "leaseunauth", 100i128);
+    let tx = String::from_str(&env, "tx");
+    let intruder = Address::generate(&env);
+    env.ledger().set_sequence_number(400);
+
+    // buy_lease requires the holder's signature.
+    let buy_invoke = MockAuthInvoke {
+        contract: &client.address,
+        fn_name: "buy_lease",
+        args: (holder.clone(), id.clone(), LeaseTier::Hour, 100i128, tx.clone()).into_val(&env),
+        sub_invokes: &[],
+    };
+    let buy_auth = [MockAuth {
+        address: &intruder,
+        invoke: &buy_invoke,
+    }];
+    let res = client
+        .mock_auths(&buy_auth)
+        .try_buy_lease(&holder, &id, &LeaseTier::Hour, &100i128, &tx);
+    assert!(res.is_err(), "a non-holder must not be able to buy a lease");
+    assert_eq!(client.try_get_lease(&id, &holder), Err(Ok(Error::NotFound)));
+
+    // record_lease requires a settler; a non-settler is rejected.
+    assert_eq!(
+        client.try_record_lease(&intruder, &holder, &id, &LeaseTier::Hour, &100i128, &tx),
+        Err(Ok(Error::NotSettler))
+    );
+    assert_eq!(client.try_get_lease(&id, &holder), Err(Ok(Error::NotFound)));
+
+    // Seed a pending lease, then verify settle_lease rejects non-settlers.
+    client.buy_lease(&holder, &id, &LeaseTier::Hour, &100i128, &tx);
+    assert_eq!(
+        client.try_settle_lease(&intruder, &id, &holder),
+        Err(Ok(Error::NotSettler))
+    );
+    assert_eq!(client.get_lease(&id, &holder).state, LeaseState::Pending);
+    assert!(!client.lease_is_active(&id, &holder));
+
+    // Settle properly, then verify revoke_lease rejects non-creators.
+    client.settle_lease(&settler, &id, &holder);
+    let revoke_invoke = MockAuthInvoke {
+        contract: &client.address,
+        fn_name: "revoke_lease",
+        args: (id.clone(), holder.clone()).into_val(&env),
+        sub_invokes: &[],
+    };
+    let revoke_auth = [MockAuth {
+        address: &intruder,
+        invoke: &revoke_invoke,
+    }];
+    let res = client
+        .mock_auths(&revoke_auth)
+        .try_revoke_lease(&id, &holder);
+    assert!(res.is_err(), "a non-creator must not be able to revoke a lease");
+    assert_eq!(client.get_lease(&id, &holder).state, LeaseState::Active);
+    assert!(client.lease_is_active(&id, &holder));
+}

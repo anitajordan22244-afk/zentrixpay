@@ -322,6 +322,152 @@ fn update_metadata_state_not_mutated_on_failed_call() {
     assert_eq!(r.creator, creator);
 }
 
+// ---------------------------------------------------------------------------
+// Metadata size / encoding limit tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn update_metadata_accepts_exact_max_length() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "maxlenok");
+    client.register(
+        &creator,
+        &id,
+        &100i128,
+        &String::from_str(&env, "ipfs://m"),
+        &empty_tags(&env),
+    );
+
+    let max_meta = metadata_of_len(&env, MAX_METADATA_POINTER_LEN);
+    assert_eq!(max_meta.len(), MAX_METADATA_POINTER_LEN);
+
+    client.update_metadata(&id, &max_meta);
+    assert_eq!(client.get(&id).metadata, max_meta);
+}
+
+#[test]
+fn update_metadata_rejects_max_plus_one() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "maxlenbad");
+    let original = String::from_str(&env, "ipfs://m");
+    client.register(&creator, &id, &100i128, &original, &empty_tags(&env));
+
+    let too_long = metadata_of_len(&env, MAX_METADATA_POINTER_LEN + 1);
+    assert_eq!(
+        client.try_update_metadata(&id, &too_long),
+        Err(Ok(Error::MetadataTooLong))
+    );
+    assert_eq!(client.get(&id).metadata, original);
+}
+
+#[test]
+fn register_rejects_oversized_metadata() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "regtoobig");
+    let too_long = metadata_of_len(&env, MAX_METADATA_POINTER_LEN + 1);
+    assert_eq!(
+        client.try_register(&creator, &id, &100i128, &too_long, &empty_tags(&env)),
+        Err(Ok(Error::MetadataTooLong))
+    );
+    assert!(!client.exists(&id));
+    assert_eq!(client.count(), 0);
+}
+
+#[test]
+fn register_accepts_exact_max_length_metadata() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "regmaxok");
+    let max_meta = metadata_of_len(&env, MAX_METADATA_POINTER_LEN);
+    client.register(&creator, &id, &100i128, &max_meta, &empty_tags(&env));
+    assert_eq!(client.get(&id).metadata, max_meta);
+}
+
+#[test]
+fn update_metadata_utf8_multibyte_boundary() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "utf8bound");
+    let original = String::from_str(&env, "ipfs://m");
+    client.register(&creator, &id, &100i128, &original, &empty_tags(&env));
+
+    // Each 'é' is 2 bytes in UTF-8. Build a string whose byte length is
+    // exactly MAX_METADATA_POINTER_LEN (even limit assumed; adjust if odd).
+    let half = MAX_METADATA_POINTER_LEN / 2;
+    let mut s = std::string::String::new();
+    for _ in 0..half {
+        s.push('é');
+    }
+    if MAX_METADATA_POINTER_LEN % 2 == 1 {
+        s.push('a');
+    }
+    let exact = String::from_str(&env, &s);
+    assert_eq!(exact.len(), MAX_METADATA_POINTER_LEN);
+
+    client.update_metadata(&id, &exact);
+    assert_eq!(client.get(&id).metadata, exact);
+
+    // One more multi-byte char pushes it over the limit.
+    s.push('é');
+    let over = String::from_str(&env, &s);
+    assert_eq!(over.len(), MAX_METADATA_POINTER_LEN + 2);
+    assert_eq!(
+        client.try_update_metadata(&id, &over),
+        Err(Ok(Error::MetadataTooLong))
+    );
+    assert_eq!(client.get(&id).metadata, exact);
+}
+
+#[test]
+fn update_metadata_rejects_whitespace_only() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "wsonly");
+    let original = String::from_str(&env, "ipfs://m");
+    client.register(&creator, &id, &100i128, &original, &empty_tags(&env));
+
+    let ws = String::from_str(&env, "   ");
+    let res = client.try_update_metadata(&id, &ws);
+    // Whitespace-only metadata must be rejected (empty or invalid encoding).
+    assert!(
+        matches!(res, Err(Ok(Error::EmptyMetadata)) | Err(Ok(Error::InvalidMetadata))),
+        "whitespace-only metadata must be rejected, got {:?}",
+        res
+    );
+    assert_eq!(client.get(&id).metadata, original);
+}
+
+#[test]
+fn update_metadata_rejects_control_characters() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "ctrlchars");
+    let original = String::from_str(&env, "ipfs://m");
+    client.register(&creator, &id, &100i128, &original, &empty_tags(&env));
+
+    let bad = String::from_str(&env, "ipfs://bad\u{0000}pointer");
+    let res = client.try_update_metadata(&id, &bad);
+    assert!(
+        matches!(res, Err(Ok(Error::InvalidMetadata)) | Err(Ok(Error::EmptyMetadata))),
+        "control characters must be rejected, got {:?}",
+        res
+    );
+    assert_eq!(client.get(&id).metadata, original);
+}
+
+#[test]
+fn update_metadata_rejects_invalid_scheme() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "badscheme");
+    let original = String::from_str(&env, "ipfs://m");
+    client.register(&creator, &id, &100i128, &original, &empty_tags(&env));
+
+    let bad = String::from_str(&env, "javascript:alert(1)");
+    let res = client.try_update_metadata(&id, &bad);
+    assert!(
+        matches!(res, Err(Ok(Error::InvalidMetadata)) | Err(Ok(Error::EmptyMetadata))),
+        "unsupported scheme must be rejected, got {:?}",
+        res
+    );
+    assert_eq!(client.get(&id).metadata, original);
+}
+
 /// Assert core registry invariants after mixed ops.
 ///
 /// Checks:

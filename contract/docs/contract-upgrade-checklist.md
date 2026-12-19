@@ -41,15 +41,32 @@ Legend:
     `event_schema_matches_documented_readme_table` and
     `full_workflow_emits_exactly_the_documented_events` enforce parity)
 
+- [ ] **`RESOURCE_SCHEMA_VERSION` bump reviewed**  
+      If any field was added to, removed from, or renamed in the `Resource`
+      struct, `RESOURCE_SCHEMA_VERSION` in `lib.rs` must be incremented. The
+      server's reconciliation and index-repair paths compare this value against
+      the stored schema version — a missing bump causes silent drift. Record the
+      old → new value for the deployment PR description.
+
 - [ ] **`EVENT_SCHEMA` is in sync with `README.md`**  
       These two tests must pass after any event change:
   - `event_schema_matches_documented_readme_table`
   - `full_workflow_emits_exactly_the_documented_events`
 
+  Run them explicitly to confirm parity before building:
+
+  ```bash
+  cd contract
+  cargo test event_schema_matches_documented_readme_table
+  cargo test full_workflow_emits_exactly_the_documented_events
+  ```
+
 - [ ] **Error handling is deterministic**  
       Every new error path must map to an explicit `Error` variant (not a panic or
       an opaque `Err`). Verify the error code table in `README.md` covers every
-      variant returned by the modified functions.
+      variant returned by the modified functions. Error codes are part of the
+      public contract surface — never renumber or reuse an existing code.
+=======
 
 ---
 
@@ -81,6 +98,8 @@ Legend:
   ```
 
   Save the hash now — you'll need it to verify on-chain upload after deploy.
+  Also record the previous release's hash (from the `contract/README.md`
+  deployment table) so the PR description can show the old → new delta.
 
 - [ ] **`no_std` check passes**
   ```bash
@@ -116,7 +135,8 @@ Legend:
   ```
 
   On testnet, fund via Friendbot if needed. On mainnet, transfer from an
-  exchange. 🔒
+  exchange. 🔒 Never paste the secret key into a shell history or CI log — use
+  `stellar keys` (or a hardware/secret-manager backed identity) instead.
 
 - [ ] **Existing contract ID noted**  
       Record the current `VAULT_REGISTRY_CONTRACT_ID` from `server/.env` (or
@@ -157,6 +177,10 @@ Legend:
   # Must equal the hash recorded in Phase 2
   ```
 
+  If the hashes differ, stop: the wrong WASM was uploaded (or the build was not
+  reproducible). Re-deploy from a clean `stellar contract build --optimize` and
+  re-verify before continuing.
+
 - [ ] **`registry_info()` returns expected fields**
 
   ```bash
@@ -190,6 +214,7 @@ Legend:
   - Deployer Address
   - Deployment Date
   - Network
+  - `RESOURCE_SCHEMA_VERSION` and crate version at deploy time
 
 ---
 
@@ -233,6 +258,13 @@ embedded contract ID in the generated client.
   - `contract/README.md` deployment table (done in Phase 4)
   - `scripts/generate-bindings.mjs` default `CONTRACT_ID` constant
   - Any hardcoded references in test fixtures or seed scripts
+
+  Confirm no stale references remain:
+
+  ```bash
+  grep -rn "$OLD_CONTRACT_ID" --exclude-dir=node_modules --exclude-dir=target .
+  # Expected: no matches (other than historical docs/PR notes)
+  ```
 
 ---
 
@@ -310,6 +342,10 @@ contract), the admin role must be bootstrapped before the server can call
   # Expected: <PLATFORM_WALLET_ADDRESS>
   ```
 
+  If this is an **upgrade of an existing contract** (same contract ID, new WASM),
+  the admin is already set — skip the bootstrap call and confirm `admin` still
+  returns the expected address before proceeding.
+
 - [ ] **Add the verifier address**
   ```bash
   stellar contract invoke \
@@ -347,14 +383,25 @@ contract), the admin role must be bootstrapped before the server can call
       this in the deployment PR description if there is any risk of data written to
       the new contract before rollback.
 
+      Also record:
+  - The previous contract ID and WASM hash (from Phase 3 / the deployment table)
+  - Whether `RESOURCE_SCHEMA_VERSION` changed — a rollback across a schema bump
+    requires the server to be rolled back to a matching version, otherwise
+    reconciliation will report drift
+  - Any admin/verifier state that exists only on the new contract and would need
+    to be re-bootstrapped after rollback
+
 - [ ] **Deployment PR description includes**
   - Old contract ID
   - New contract ID
   - WASM hash (old and new)
   - WASM size delta (old → new bytes)
   - Any `RESOURCE_SCHEMA_VERSION` bump and its rationale
+  - Any event schema changes (topics added/renamed/removed) and confirmation that
+    the parity tests pass
   - Any breaking API changes and affected clients
   - WASM size budget update (if `MAX_SIZE` was raised), with justification
+  - Rollback notes (previous contract ID, schema compatibility, admin state)
 
 ---
 
@@ -385,6 +432,10 @@ pnpm --filter @zentrixpay/server test
 
 # 7. Reconcile
 pnpm --filter @zentrixpay/server reconcile
+
+# 8. Verify event schema parity
+cd contract && cargo test event_schema_matches_documented_readme_table \
+  && cargo test full_workflow_emits_exactly_the_documented_events
 ```
 
 ---
