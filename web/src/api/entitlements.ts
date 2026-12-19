@@ -1,5 +1,6 @@
 /// <reference path="../types/freighter.d.ts" />
 import { networks } from "@zentrixpay/registry-client";
+import { mapApiError } from "../lib/apiErrors";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
@@ -97,11 +98,7 @@ export async function fetchEntitlements(
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    const message =
-      body && typeof body === "object" && "error" in body && typeof body.error === "string"
-        ? body.error
-        : `Request failed (HTTP ${res.status})`;
-    throw new Error(message);
+    throw new Error(mapApiError(res.status, body));
   }
   return body as PayerEntitlements;
 }

@@ -1,7 +1,8 @@
 import React from "react";
+import { getErrorMessage } from "../lib/apiError";
 
 interface Props {
-  message: string;
+  message: string | unknown;
   onRetry?: () => void;
 }
 
@@ -10,6 +11,8 @@ interface Props {
  * Used wherever an async fetch fails.
  */
 export function ErrorBanner({ message, onRetry }: Props) {
+  const text = typeof message === "string" ? message : getErrorMessage(message);
+
   return (
     <div
       role="alert"
@@ -32,7 +35,7 @@ export function ErrorBanner({ message, onRetry }: Props) {
         />
       </svg>
 
-      <p className="text-sm font-medium text-red-700 dark:text-red-300">{message}</p>
+      <p className="text-sm font-medium text-red-700 dark:text-red-300">{text}</p>
 
       {onRetry && (
         <button

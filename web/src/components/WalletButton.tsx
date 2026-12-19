@@ -5,6 +5,35 @@ interface Props {
   wallet: WalletState;
 }
 
+/** Maps known wallet error codes/messages to clearer, actionable copy. */
+function describeError(error: string): { message: string; hint?: string } {
+  const normalized = error.toLowerCase();
+
+  if (normalized.includes("not installed") || normalized.includes("missing") || normalized.includes("freighter")) {
+    return {
+      message: "Freighter wallet not detected",
+      hint: "Install the Freighter extension, then retry.",
+    };
+  }
+
+  if (normalized.includes("locked")) {
+    return {
+      message: "Freighter is locked",
+      hint: "Unlock Freighter and retry.",
+    };
+  }
+
+  if (normalized.includes("network")) {
+    return {
+      message: "Network changed",
+      hint: "Reconnect to refresh your session.",
+    };
+  }
+
+  return { message: error };
+}
+=======
+
 /** Truncates a Stellar address to G…XXXX for display. */
 function shortAddress(addr: string): string {
   return `${addr.slice(0, 4)}…${addr.slice(-4)}`;
@@ -58,18 +87,24 @@ export function WalletButton({ wallet }: Props) {
   }
 
   // disconnected or error
+  const isError = status === "error" || Boolean(error);
+  const details = error ? describeError(error) : undefined;
+
   return (
     <div className="flex flex-col items-end gap-1">
       <button
         onClick={connect}
         className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:bg-indigo-500 dark:hover:bg-indigo-600"
       >
-        Connect wallet
+        {isError ? "Retry connection" : "Connect wallet"}
       </button>
-      {error && (
-        <p role="alert" className="max-w-xs text-right text-xs text-red-500 dark:text-red-400">
-          {error}
-        </p>
+      {details && (
+        <div role="alert" className="max-w-xs text-right text-xs text-red-500 dark:text-red-400">
+          <p>{details.message}</p>
+          {details.hint && (
+            <p className="text-gray-500 dark:text-gray-400">{details.hint}</p>
+          )}
+        </div>
       )}
     </div>
   );

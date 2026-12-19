@@ -200,6 +200,18 @@ function ProviderAccess({
         <button className={primaryButton} disabled={busy}>
           {busy ? "Registering…" : "Register"}
         </button>
+        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          New to selling APIs?{" "}
+          <a
+            className="text-indigo-600 underline dark:text-indigo-400"
+            href="https://docs.zentrixpay.xyz/providers"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Read the provider docs
+          </a>{" "}
+          for pricing, ownership verification and payout details.
+        </p>
       </form>
 
       <form
@@ -1024,7 +1036,24 @@ function PayoutsPanel({ apiKey }: { apiKey: string }) {
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} />}
+      {error && <ErrorBanner message={error} onRetry={() => void load(range)} />}
+
+      {loading && !summary && (
+        <div role="status" aria-live="polite" aria-label="Loading payouts">
+          <span className="sr-only">Loading payouts…</span>
+          <div aria-hidden="true" className="animate-pulse space-y-2">
+            <div className="h-4 w-1/2 rounded bg-gray-200 dark:bg-gray-700" />
+            <div className="h-4 w-full rounded bg-gray-200 dark:bg-gray-700" />
+            <div className="h-4 w-full rounded bg-gray-200 dark:bg-gray-700" />
+          </div>
+        </div>
+      )}
+
+      {!loading && !error && !summary && (
+        <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+          Choose a date range and select Load to see revenue by payee wallet.
+        </p>
+      )}
 
       {summary && (
         <div className="overflow-x-auto">
@@ -1143,14 +1172,62 @@ export function ProviderDashboard({
         />
       )}
 
+      {status === "loading" && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Loading your APIs"
+          className="flex flex-col gap-4"
+        >
+          <span className="sr-only">Loading your APIs…</span>
+          {[0, 1].map((i) => (
+            <div
+              key={i}
+              aria-hidden="true"
+              className={`${card} animate-pulse`}
+            >
+              <div className="mb-3 h-5 w-1/3 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="mb-2 h-3 w-2/3 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="mb-2 h-3 w-1/2 rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-8 w-40 rounded bg-gray-200 dark:bg-gray-700" />
+            </div>
+          ))}
+        </div>
+      )}
+
       {status === "error" && (
         <ErrorBanner message={error ?? "Failed to load your APIs"} onRetry={retry} />
       )}
 
       {data && apis.length === 0 && !showForm && (
-        <p className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-          You have not registered any APIs yet.
-        </p>
+        <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center dark:border-gray-700">
+          <h3 className="mb-1 font-semibold text-gray-900 dark:text-gray-100">
+            You have not registered any APIs yet
+          </h3>
+          <p className="mx-auto mb-4 max-w-md text-sm text-gray-500 dark:text-gray-400">
+            Register your first API to start selling it per call. You will verify ownership of the
+            upstream URL before it can be listed, and payments in USDC go straight to your Stellar
+            wallet.
+          </p>
+          <ol className="mx-auto mb-5 max-w-md list-decimal space-y-1 text-left text-sm text-gray-600 dark:text-gray-300">
+            <li>Register an API with its upstream URL and price per call.</li>
+            <li>Serve the verification file at your upstream to prove ownership.</li>
+            <li>List the API so callers can discover and pay for it.</li>
+          </ol>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button className={primaryButton} onClick={() => setShowForm(true)}>
+              Register an API
+            </button>
+            <a
+              className={secondaryButton}
+              href="https://docs.zentrixpay.xyz/providers"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Read provider docs
+            </a>
+          </div>
+        </div>
       )}
 
       <PayoutsPanel apiKey={apiKey} />

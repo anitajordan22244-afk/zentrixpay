@@ -8,6 +8,9 @@ import {
 import { useAsync } from "../hooks/useAsync.js";
 import { ErrorBanner } from "./ErrorBanner.js";
 
+// Manual visual regression checklist for this modal's UI states (loading, error,
+// long content): web/docs/api-detail-modal-visual-checklist.md — run it when
+// changing the modal's UI states until automated visual tests exist.
 interface Props {
   api: PublicApi;
   onTry: (api: PublicApi) => void;

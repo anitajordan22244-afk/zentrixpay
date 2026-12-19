@@ -1,4 +1,5 @@
 import { signedPublisherFetch } from "./requestSignature.js";
+import { errorText } from "../lib/apiErrors.js";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
@@ -129,25 +130,6 @@ export interface RegisteredPublisher {
   email: string;
   walletAddress: string;
   apiKey: string;
-}
-
-/** Turn a server error body (string or zod format tree) into one readable line. */
-function errorText(body: unknown, status: number): string {
-  const error = (body as { error?: unknown } | null)?.error;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object") {
-    const messages: string[] = [];
-    const walk = (node: unknown, path: string) => {
-      if (!node || typeof node !== "object") return;
-      const errs = (node as { _errors?: string[] })._errors;
-      if (errs?.length) messages.push(path ? `${path}: ${errs.join(", ")}` : errs.join(", "));
-      for (const [k, v] of Object.entries(node))
-        if (k !== "_errors") walk(v, path ? `${path}.${k}` : k);
-    };
-    walk(error, "");
-    if (messages.length) return messages.join("; ");
-  }
-  return `Request failed (HTTP ${status})`;
 }
 
 async function readJson<T>(res: Response): Promise<T> {
