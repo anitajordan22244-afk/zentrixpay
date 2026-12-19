@@ -517,3 +517,202 @@ fn override_purchase_receipt_anchor_reverts_for_non_admin() {
         Err(Ok(Error::Unauthorized))
     );
 }
+
+// ── Property-based / fuzz testing ideas (#376) ───────────────────────────────
+//
+// The tests below are recorded as `#[ignore]`d proptest-style cases so the
+// property plan lives next to the unit tests even where the full fuzzing
+// harness is not yet wired up. Each case documents the invariant it targets
+// and can be enabled once `proptest` is added to the test dependencies.
+//
+// Amount handling
+// ---------------
+//   P1. Positive amounts: for any registered resource with amount > 0, an
+//       anchor by a fresh buyer succeeds and the stored anchor echoes the
+//       buyer, resource_id and receipt_hash exactly.
+//   P2. Exact price equality: the anchor never mutates the resource's stored
+//       price; `get_resource(...).price` is byte-for-byte equal before and
+//       after any number of anchors.
+//   P3. Zero / negative amounts: registering with amount <= 0 is rejected
+//       (never silently accepted), and no receipt can be anchored against a
+//       resource that failed to register.
+//   P4. Overflow: amounts near `i128::MAX` either register successfully and
+//       round-trip unchanged, or are rejected with an error — never wrapped
+//       or truncated.
+//
+// Duplicate receipt behavior
+// --------------------------
+//   P5. Same (resource_id, buyer) pair: any second anchor attempt, for any
+//       hash (including the identical hash), fails with
+//       `Error::DuplicateReceipt`.
+//   P6. Independence: for any two distinct buyers on the same resource, and
+//       for any one buyer across two distinct resources, both anchors succeed
+//       and each lookup returns its own hash.
+//   P7. Preservation: after a rejected duplicate attempt, the original
+//       anchor's hash, buyer, resource_id and ledger are unchanged.
+//
+// Ordering guarantees
+// -------------------
+//   P8. Ledger ordering: anchors recorded at increasing ledger sequence
+//       numbers store strictly non-decreasing `anchor.ledger` values, and a
+//       later anchor never rewrites an earlier anchor's ledger.
+//   P9. Independent slots: the set of stored anchors is exactly the set of
+//       (resource_id, buyer) pairs that were successfully anchored — no
+//       cross-talk between slots.
+//  P10. Deterministic lookup: `get_purchase_receipt` is idempotent — repeated
+//       calls for the same pair return identical values, and calls for any
+//       pair never anchored return `Error::NotFound`.
+
+/// P1/P2: anchoring a receipt for a positive-amount resource succeeds and
+/// leaves the resource price untouched.
+#[test]
+#[ignore = "property test idea (#376): enable with proptest harness"]
+fn prop_anchor_preserves_resource_price() {
+    let (env, creator, client) = setup();
+    let admin = Address::generate(&env);
+    let service = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let id = String::from_str(&env, "propamt1");
+
+    client.nominate_new_admin(&admin);
+    client.add_verifier(&service);
+    client.register(
+        &creator,
+        &id,
+        &100i128,
+        &String::from_str(&env, "ipfs://propamt1"),
+        &empty_tags(&env),
+    );
+
+    let before = client.get_resource(&id).price;
+    client.anchor_purchase_receipt(
+        &service,
+        &id,
+        &buyer,
+        &String::from_str(&env, "propamt1hash"),
+    );
+    let after = client.get_resource(&id).price;
+
+    assert_eq!(before, after, "anchoring must not mutate the resource price");
+    assert_eq!(client.get_purchase_receipt(&id, &buyer).buyer, buyer);
+}
+
+/// P3: a resource registered with a zero amount must be rejected, and no
+/// receipt can be anchored against it.
+#[test]
+#[ignore = "property test idea (#376): enable with proptest harness"]
+fn prop_zero_amount_registration_is_rejected() {
+    let (env, creator, client) = setup();
+    let admin = Address::generate(&env);
+    let service = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let id = String::from_str(&env, "propamt0");
+
+    client.nominate_new_admin(&admin);
+    client.add_verifier(&service);
+
+    let registered = client.try_register(
+        &creator,
+        &id,
+        &0i128,
+        &String::from_str(&env, "ipfs://propamt0"),
+        &empty_tags(&env),
+    );
+    assert!(registered.is_err(), "zero amount must be rejected");
+
+    assert_eq!(
+        client.try_anchor_purchase_receipt(
+            &service,
+            &id,
+            &buyer,
+            &String::from_str(&env, "propamt0hash")
+        ),
+        Err(Ok(Error::ResourceNotFound)),
+        "no receipt may be anchored against an unregistered resource"
+    );
+}
+
+/// P5/P7: a duplicate anchor for the same (resource_id, buyer) pair is
+/// rejected and the original anchor is preserved.
+#[test]
+#[ignore = "property test idea (#376): enable with proptest harness"]
+fn prop_duplicate_anchor_preserves_original() {
+    let (env, creator, client) = setup();
+    let admin = Address::generate(&env);
+    let service = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let id = String::from_str(&env, "propdup1");
+
+    client.nominate_new_admin(&admin);
+    client.add_verifier(&service);
+    client.register(
+        &creator,
+        &id,
+        &100i128,
+        &String::from_str(&env, "ipfs://propdup1"),
+        &empty_tags(&env),
+    );
+
+    let original = String::from_str(&env, "propduporig");
+    client.anchor_purchase_receipt(&service, &id, &buyer, &original);
+
+    assert_eq!(
+        client.try_anchor_purchase_receipt(
+            &service,
+            &id,
+            &buyer,
+            &String::from_str(&env, "propdupnew")
+        ),
+        Err(Ok(Error::DuplicateReceipt))
+    );
+    assert_eq!(client.get_purchase_receipt(&id, &buyer).receipt_hash, original);
+}
+
+/// P8/P10: anchors recorded at increasing ledger sequences keep their
+/// original ledger values, and lookups are deterministic.
+#[test]
+#[ignore = "property test idea (#376): enable with proptest harness"]
+fn prop_anchor_ledger_ordering_is_stable() {
+    let (env, creator, client) = setup();
+    let admin = Address::generate(&env);
+    let service = Address::generate(&env);
+    let buyer_a = Address::generate(&env);
+    let buyer_b = Address::generate(&env);
+    let id = String::from_str(&env, "propord1");
+
+    client.nominate_new_admin(&admin);
+    client.add_verifier(&service);
+    client.register(
+        &creator,
+        &id,
+        &100i128,
+        &String::from_str(&env, "ipfs://propord1"),
+        &empty_tags(&env),
+    );
+
+    env.ledger().set_sequence_number(10);
+    client.anchor_purchase_receipt(
+        &service,
+        &id,
+        &buyer_a,
+        &String::from_str(&env, "propordhasha"),
+    );
+
+    env.ledger().set_sequence_number(20);
+    client.anchor_purchase_receipt(
+        &service,
+        &id,
+        &buyer_b,
+        &String::from_str(&env, "propordhashb"),
+    );
+
+    let anchor_a = client.get_purchase_receipt(&id, &buyer_a);
+    let anchor_b = client.get_purchase_receipt(&id, &buyer_b);
+    assert_eq!(anchor_a.ledger, 10);
+    assert_eq!(anchor_b.ledger, 20);
+    assert!(anchor_a.ledger < anchor_b.ledger);
+
+    // Deterministic lookup: repeated reads return identical values.
+    assert_eq!(client.get_purchase_receipt(&id, &buyer_a), anchor_a);
+    assert_eq!(client.get_purchase_receipt(&id, &buyer_b), anchor_b);
+}

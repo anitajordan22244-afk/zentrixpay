@@ -270,3 +270,142 @@ fn repaired_creator_index_keeps_working_with_later_mutations() {
     assert_eq!(client.creator_listed_count(&creator), 1);
     assert_eq!(creator_ids(&client, &new_owner), [a.clone()]);
 }
+
+#[test]
+fn repair_creator_index_restores_missing_entries() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "crepn1");
+    let b = register_default(&env, &creator, &client, "crepn2");
+    let c = register_default(&env, &creator, &client, "crepn3");
+
+    // Drift: the derived list is missing `b` and `c`, and the counters are stale.
+    corrupt_creator_index(&env, &client, &creator, &[&a], 1, 1);
+    assert_eq!(creator_ids(&client, &creator), [a.clone()]);
+    assert_eq!(client.creator_resource_count(&creator), 1);
+
+    client.repair_creator_index(&creator, &ids_vec(&env, &[&a, &b, &c]));
+
+    assert_eq!(
+        creator_ids(&client, &creator),
+        [a.clone(), b.clone(), c.clone()]
+    );
+    assert_eq!(client.creator_resource_count(&creator), 3);
+    assert_eq!(client.creator_listed_count(&creator), 3);
+    // Both pagination views agree with the repaired list.
+    let page = client.list_by_creator_page(&creator, &IdCursor::Start, &20u32);
+    assert_eq!(page.items.len(), 3);
+    assert_eq!(page.items.get(0).unwrap().id, a);
+    assert_eq!(page.items.get(1).unwrap().id, b);
+    assert_eq!(page.items.get(2).unwrap().id, c);
+}
+
+#[test]
+fn repair_creator_index_restores_entries_after_fully_cleared_index() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "crepo1");
+    let b = register_default(&env, &creator, &client, "crepo2");
+
+    // Drift: the derived index was wiped entirely.
+    corrupt_creator_index(&env, &client, &creator, &[], 0, 0);
+    assert!(creator_ids(&client, &creator).is_empty());
+
+    client.repair_creator_index(&creator, &ids_vec(&env, &[&a, &b]));
+
+    assert_eq!(creator_ids(&client, &creator), [a.clone(), b.clone()]);
+    assert_eq!(client.creator_resource_count(&creator), 2);
+    assert_eq!(client.creator_listed_count(&creator), 2);
+}
+
+#[test]
+fn repair_creator_index_repeated_calls_do_not_duplicate_entries() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "crepp1");
+    let b = register_default(&env, &creator, &client, "crepp2");
+    let list = ids_vec(&env, &[&a, &b]);
+
+    // Repair several times in a row; the derived list must never grow.
+    for _ in 0..3 {
+        client.repair_creator_index(&creator, &list);
+        assert_eq!(creator_ids(&client, &creator), [a.clone(), b.clone()]);
+        assert_eq!(client.creator_resource_count(&creator), 2);
+        assert_eq!(client.creator_listed_count(&creator), 2);
+    }
+    let page = client.list_by_creator_page(&creator, &IdCursor::Start, &20u32);
+    assert_eq!(page.items.len(), 2);
+}
+
+#[test]
+fn repair_creator_index_after_deletion_excludes_deleted_resource() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "crepq1");
+    let b = register_default(&env, &creator, &client, "crepq2");
+    client.delete_resource(&a);
+
+    // Repairing with the deleted id is rejected without partial writes.
+    let res = client.try_repair_creator_index(&creator, &ids_vec(&env, &[&a, &b]));
+    assert_eq!(res, Err(Ok(Error::NotFound)));
+
+    // Repairing with only the surviving id restores consistent indexes.
+    client.repair_creator_index(&creator, &ids_vec(&env, &[&b]));
+    assert_eq!(creator_ids(&client, &creator), [b.clone()]);
+    assert_eq!(client.creator_resource_count(&creator), 1);
+    assert_eq!(client.creator_listed_count(&creator), 1);
+    let page = client.list_by_creator_page(&creator, &IdCursor::Start, &20u32);
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items.get(0).unwrap().id, b);
+}
+
+#[test]
+fn repair_creator_index_after_tombstone_excludes_tombstoned_resource() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "crepr1");
+    let b = register_default(&env, &creator, &client, "crepr2");
+    let c = register_default(&env, &creator, &client, "crepr3");
+    client.tombstone_resource(&b, &admin);
+
+    // A stale index still pointing at the tombstoned id is rejected on repair.
+    corrupt_creator_index(&env, &client, &creator, &[&a, &b, &c], 3, 3);
+    let res = client.try_repair_creator_index(&creator, &ids_vec(&env, &[&a, &b, &c]));
+    assert_eq!(res, Err(Ok(Error::NotFound)));
+    // No partial write: the drifted index is left as it was.
+    assert_eq!(client.creator_resource_count(&creator), 3);
+
+    // Repairing with only live resources restores consistent indexes.
+    client.repair_creator_index(&creator, &ids_vec(&env, &[&a, &c]));
+    assert_eq!(creator_ids(&client, &creator), [a.clone(), c.clone()]);
+    assert_eq!(client.creator_resource_count(&creator), 2);
+    assert_eq!(client.creator_listed_count(&creator), 2);
+    let page = client.list_by_creator_page(&creator, &IdCursor::Start, &20u32);
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items.get(0).unwrap().id, a);
+    assert_eq!(page.items.get(1).unwrap().id, c);
+}
+
+#[test]
+fn repair_creator_index_after_deletion_and_tombstone_keeps_views_consistent() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "creps1");
+    let b = register_default(&env, &creator, &client, "creps2");
+    let c = register_default(&env, &creator, &client, "creps3");
+    let d = register_default(&env, &creator, &client, "creps4");
+    client.delist(&c);
+    client.delete_resource(&a);
+    client.tombstone_resource(&b, &admin);
+
+    // Drift the derived index to include the removed ids and wrong counters.
+    corrupt_creator_index(&env, &client, &creator, &[&a, &b, &c, &d], 9, 9);
+
+    client.repair_creator_index(&creator, &ids_vec(&env, &[&c, &d]));
+
+    assert_eq!(creator_ids(&client, &creator), [c.clone(), d.clone()]);
+    assert_eq!(client.creator_resource_count(&creator), 2);
+    // `c` is delisted, `d` is listed.
+    assert_eq!(client.creator_listed_count(&creator), 1);
+    let page = client.list_by_creator_page(&creator, &IdCursor::Start, &20u32);
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items.get(0).unwrap().id, c);
+    assert_eq!(page.items.get(1).unwrap().id, d);
+    // Global counters are unaffected by the repair.
+    assert_eq!(client.count(), 2);
+    assert_eq!(client.listed_count(), 1);
+}

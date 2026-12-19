@@ -777,3 +777,324 @@ fn preflight_fresh_contract_starts_in_safe_state() {
         "fresh contract must have no admin set (bootstrap required)"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Hardening preflight — failure modes and boundary conditions
+// ---------------------------------------------------------------------------
+
+/// `register` accepts a price of exactly zero (free resource) and stores it.
+#[test]
+fn register_accepts_zero_price() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "zeroprice");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    client.register(&creator, &id, &0i128, &meta, &empty_tags(&env));
+
+    assert_eq!(client.get(&id).price, 0);
+    assert_eq!(client.count(), 1);
+}
+
+/// `register` accepts a price of exactly `MAX_PRICE`.
+#[test]
+fn register_accepts_max_price() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "maxprice");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    client.register(&creator, &id, &MAX_PRICE, &meta, &empty_tags(&env));
+
+    assert_eq!(client.get(&id).price, MAX_PRICE);
+    assert_eq!(client.count(), 1);
+}
+
+/// `register` rejects a negative price with `InvalidPrice` and writes no state.
+#[test]
+fn register_rejects_negative_price() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "negprice");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    assert_eq!(
+        client.try_register(&creator, &id, &-1i128, &meta, &empty_tags(&env)),
+        Err(Ok(Error::InvalidPrice)),
+    );
+    assert!(!client.exists(&id), "failed register must not create the resource");
+    assert_eq!(client.count(), 0, "failed register must not change count");
+}
+
+/// `register` rejects a price of `MAX_PRICE + 1` with `InvalidPrice` and writes no state.
+#[test]
+fn register_rejects_price_above_max() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "overprice");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    assert_eq!(
+        client.try_register(&creator, &id, &(MAX_PRICE + 1), &meta, &empty_tags(&env)),
+        Err(Ok(Error::InvalidPrice)),
+    );
+    assert!(!client.exists(&id), "failed register must not create the resource");
+    assert_eq!(client.count(), 0, "failed register must not change count");
+}
+
+/// `set_price` accepts the zero and `MAX_PRICE` boundaries and rejects
+/// out-of-range values with `InvalidPrice`, leaving the stored price untouched.
+#[test]
+fn set_price_boundaries_and_rejections() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "setprice");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    client.register(&creator, &id, &100i128, &meta, &empty_tags(&env));
+
+    // Zero is allowed.
+    client.set_price(&id, &0i128);
+    assert_eq!(client.get(&id).price, 0);
+
+    // MAX_PRICE is allowed.
+    client.set_price(&id, &MAX_PRICE);
+    assert_eq!(client.get(&id).price, MAX_PRICE);
+
+    // Negative is rejected and leaves the price unchanged.
+    assert_eq!(
+        client.try_set_price(&id, &-1i128),
+        Err(Ok(Error::InvalidPrice)),
+    );
+    assert_eq!(client.get(&id).price, MAX_PRICE);
+
+    // MAX_PRICE + 1 is rejected and leaves the price unchanged.
+    assert_eq!(
+        client.try_set_price(&id, &(MAX_PRICE + 1)),
+        Err(Ok(Error::InvalidPrice)),
+    );
+    assert_eq!(client.get(&id).price, MAX_PRICE);
+}
+
+/// `register` accepts a metadata pointer of exactly `MAX_METADATA_POINTER_LEN`
+/// bytes and rejects `MAX_METADATA_POINTER_LEN + 1` with `MetadataTooLong`.
+#[test]
+fn register_metadata_pointer_len_boundary() {
+    let (env, creator, client) = setup();
+    let prefix = "ipfs://";
+
+    let exact_len = MAX_METADATA_POINTER_LEN as usize;
+    let exact_body = "a".repeat(exact_len - prefix.len());
+    let exact_raw = alloc::format!("{}{}", prefix, exact_body);
+    assert_eq!(exact_raw.len(), exact_len);
+
+    let id_ok = String::from_str(&env, "metamax");
+    let meta_ok = String::from_str(&env, &exact_raw);
+    client.register(&creator, &id_ok, &100i128, &meta_ok, &empty_tags(&env));
+    assert_eq!(client.get(&id_ok).metadata.len() as usize, exact_len);
+
+    let over_body = "a".repeat(exact_len + 1 - prefix.len());
+    let over_raw = alloc::format!("{}{}", prefix, over_body);
+    assert_eq!(over_raw.len(), exact_len + 1);
+
+    let id_bad = String::from_str(&env, "metaover");
+    let meta_bad = String::from_str(&env, &over_raw);
+    assert_eq!(
+        client.try_register(&creator, &id_bad, &100i128, &meta_bad, &empty_tags(&env)),
+        Err(Ok(Error::MetadataTooLong)),
+    );
+    assert!(!client.exists(&id_bad), "over-limit register must not create the resource");
+    assert_eq!(client.count(), 1, "over-limit register must not change count");
+}
+
+/// `register` accepts a resource id of exactly `MAX_RESOURCE_ID_LEN` bytes and
+/// rejects `MAX_RESOURCE_ID_LEN + 1` with `InvalidResourceId`.
+#[test]
+fn register_resource_id_len_boundary() {
+    let (env, creator, client) = setup();
+    let meta = String::from_str(&env, "ipfs://m");
+
+    let exact_len = MAX_RESOURCE_ID_LEN as usize;
+    let exact_id_str = "a".repeat(exact_len);
+    let exact_id = String::from_str(&env, &exact_id_str);
+    client.register(&creator, &exact_id, &100i128, &meta, &empty_tags(&env));
+    assert!(client.exists(&exact_id));
+    assert_eq!(client.count(), 1);
+
+    let over_id_str = "b".repeat(exact_len + 1);
+    let over_id = String::from_str(&env, &over_id_str);
+    assert_eq!(
+        client.try_register(&creator, &over_id, &100i128, &meta, &empty_tags(&env)),
+        Err(Ok(Error::InvalidResourceId)),
+    );
+    assert!(!client.exists(&over_id), "over-long id must not create the resource");
+    assert_eq!(client.count(), 1, "over-long id must not change count");
+}
+
+/// Malformed resource ids (empty, uppercase, leading digit, invalid characters)
+/// are rejected with `InvalidResourceId` and write no state.
+#[test]
+fn register_rejects_malformed_resource_ids() {
+    let (env, creator, client) = setup();
+    let meta = String::from_str(&env, "ipfs://m");
+
+    let bad_ids = ["", "UPPER", "1leading", "has space", "has-dash", "has_underscore"];
+    for bad in &bad_ids {
+        let id = String::from_str(&env, bad);
+        assert_eq!(
+            client.try_register(&creator, &id, &100i128, &meta, &empty_tags(&env)),
+            Err(Ok(Error::InvalidResourceId)),
+            "expected InvalidResourceId for id {:?}",
+            bad,
+        );
+        assert!(!client.exists(&id), "malformed id {:?} must not create a resource", bad);
+    }
+    assert_eq!(client.count(), 0, "no malformed register may change count");
+}
+
+/// Malformed metadata pointers (empty, missing scheme, wrong scheme) are
+/// rejected with `InvalidMetadata` and write no state.
+#[test]
+fn register_rejects_malformed_metadata() {
+    let (env, creator, client) = setup();
+
+    let bad_metas = ["", "not-a-uri", "http://example.com", "ipfs:", "IPFS://abc"];
+    for (i, bad) in bad_metas.iter().enumerate() {
+        let id_str = alloc::format!("badmeta{}", i);
+        let id = String::from_str(&env, &id_str);
+        let meta = String::from_str(&env, bad);
+        assert_eq!(
+            client.try_register(&creator, &id, &100i128, &meta, &empty_tags(&env)),
+            Err(Ok(Error::InvalidMetadata)),
+            "expected InvalidMetadata for metadata {:?}",
+            bad,
+        );
+        assert!(!client.exists(&id), "malformed metadata {:?} must not create a resource", bad);
+    }
+    assert_eq!(client.count(), 0, "no malformed register may change count");
+}
+
+/// Unauthorized callers cannot mutate an existing resource: `set_price`,
+/// `update_metadata`, `delist`, `set_listed`, and `transfer_ownership` must
+/// all fail with `Unauthorized` and leave state untouched.
+#[test]
+fn unauthorized_caller_cannot_mutate_resource() {
+    let (env, creator, client) = setup();
+    let attacker = Address::generate(&env);
+    let id = String::from_str(&env, "authres");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    client.register(&creator, &id, &100i128, &meta, &empty_tags(&env));
+
+    assert_eq!(
+        client.try_set_price(&id, &999i128),
+        Err(Ok(Error::Unauthorized)),
+    );
+    assert_eq!(
+        client.try_update_metadata(&id, &String::from_str(&env, "ipfs://new")),
+        Err(Ok(Error::Unauthorized)),
+    );
+    assert_eq!(client.try_delist(&id), Err(Ok(Error::Unauthorized)));
+    assert_eq!(client.try_set_listed(&id, &false), Err(Ok(Error::Unauthorized)));
+    assert_eq!(
+        client.try_transfer_ownership(&id, &attacker),
+        Err(Ok(Error::Unauthorized)),
+    );
+
+    // State must be unchanged.
+    let resource = client.get(&id);
+    assert_eq!(resource.price, 100);
+    assert_eq!(resource.metadata, meta);
+    assert!(resource.listed);
+    assert_eq!(client.get_owner(&id), creator);
+}
+
+/// Admin-only operations fail with `Unauthorized` when no admin has been set
+/// (fresh deployment) and leave state untouched.
+#[test]
+fn admin_operations_fail_when_admin_not_set() {
+    let (env, creator, client) = setup();
+    let id = String::from_str(&env, "noadmin");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    client.register(&creator, &id, &100i128, &meta, &empty_tags(&env));
+    assert!(client.admin().is_none());
+
+    assert_eq!(
+        client.try_pause(),
+        Err(Ok(Error::Unauthorized)),
+        "pause must fail when no admin is set",
+    );
+    assert_eq!(
+        client.try_unpause(),
+        Err(Ok(Error::Unauthorized)),
+        "unpause must fail when no admin is set",
+    );
+    assert_eq!(
+        client.try_set_admin(&creator),
+        Err(Ok(Error::Unauthorized)),
+        "set_admin must fail when no admin is set",
+    );
+
+    assert!(client.admin().is_none(), "admin must remain unset");
+    assert!(!client.is_paused(), "contract must remain unpaused");
+}
+
+/// While paused, `register` and mutating operations fail with `ContractPaused`
+/// and write no partial state.
+#[test]
+fn paused_contract_rejects_mutations_without_partial_state() {
+    let (env, creator, client) = setup();
+    let admin = Address::generate(&env);
+    let id = String::from_str(&env, "pausedres");
+    let meta = String::from_str(&env, "ipfs://m");
+
+    client.set_admin(&admin);
+    client.register(&creator, &id, &100i128, &meta, &empty_tags(&env));
+    client.pause();
+    assert!(client.is_paused());
+
+    // New registration is rejected while paused.
+    let new_id = String::from_str(&env, "pausednew");
+    assert_eq!(
+        client.try_register(&creator, &new_id, &100i128, &meta, &empty_tags(&env)),
+        Err(Ok(Error::ContractPaused)),
+    );
+    assert!(!client.exists(&new_id), "paused register must not create a resource");
+    assert_eq!(client.count(), 1, "paused register must not change count");
+
+    // Mutations on existing resources are also rejected.
+    assert_eq!(
+        client.try_set_price(&id, &200i128),
+        Err(Ok(Error::ContractPaused)),
+    );
+    assert_eq!(
+        client.try_update_metadata(&id, &String::from_str(&env, "ipfs://new")),
+        Err(Ok(Error::ContractPaused)),
+    );
+    assert_eq!(client.try_delist(&id), Err(Ok(Error::ContractPaused)));
+
+    // Existing resource is untouched.
+    let resource = client.get(&id);
+    assert_eq!(resource.price, 100);
+    assert_eq!(resource.metadata, meta);
+    assert!(resource.listed);
+}
+
+/// Operations on a non-existent resource fail with `ResourceNotFound` and
+/// never create partial state.
+#[test]
+fn operations_on_missing_resource_fail_cleanly() {
+    let (env, _creator, client) = setup();
+    let missing = String::from_str(&env, "missingid");
+
+    assert_eq!(
+        client.try_set_price(&missing, &100i128),
+        Err(Ok(Error::ResourceNotFound)),
+    );
+    assert_eq!(
+        client.try_update_metadata(&missing, &String::from_str(&env, "ipfs://m")),
+        Err(Ok(Error::ResourceNotFound)),
+    );
+    assert_eq!(client.try_delist(&missing), Err(Ok(Error::ResourceNotFound)));
+    assert_eq!(
+        client.try_transfer_ownership(&missing, &Address::generate(&env)),
+        Err(Ok(Error::ResourceNotFound)),
+    );
+    assert_eq!(client.count(), 0, "failed operations must not change count");
+}
