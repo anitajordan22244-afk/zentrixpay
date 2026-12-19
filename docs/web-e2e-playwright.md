@@ -115,6 +115,44 @@ web-e2e:
       with: { name: playwright-report, path: web/playwright-report }
 ```
 
+## E2E smoke test checklist for the Try it flow
+
+Unit tests in `web/src/**/*.test.tsx` mock `../api/apis.js` and never exercise the real paywall, the wallet provider or the 402 round-trip. The checklist below expands coverage for `TryItModal` (see `web/src/components/TryItModal.tsx`) beyond those tests. Each item is a candidate spec (e.g. `try-it.spec.ts`) or a scenario inside it.
+
+### Wallet connect mocks
+
+- Stub the Freighter / wallet provider (`window.freighterApi` or the injected wallet context) in `e2e/fixtures.ts` so the "Connect wallet" prompt can be driven without a browser extension.
+- Assert the disconnected state: `TryItModal` shows the "Connect wallet" button and the request cannot be sent until a wallet is connected.
+- Assert the connected state: after the stub resolves an address, the modal shows the connected address and enables the send/retry action.
+- Assert the rejected-connection path: the stub rejects, and the modal surfaces an error without leaving a spinner.
+
+### 402 payment / retry UX
+
+- Point `FACILITATOR_URL` at `e2e/stubs/facilitator.ts`, which answers `/verify` and `/settle` with success.
+- Send a request to the paid mock upstream (`:4100`); assert the first response is `402` and the modal renders the payment prompt with the price.
+- Approve payment through the wallet stub; assert the request is retried automatically, the retry returns `200`, and the response body is shown.
+- Assert the explorer transaction link appears after settlement and points at the stubbed transaction hash.
+
+### Retry after payment failure
+
+- Make the facilitator stub fail `/settle` once; assert the modal shows the payment failure, keeps the request payload, and offers a retry.
+- Assert a subsequent retry (with the stub succeeding) completes the request and shows the response.
+
+### Error states
+
+- **Network failure:** abort the upstream request (or stop the mock upstream); assert the modal shows a network error and a retry action.
+- **Invalid input / headers:** submit a malformed body or invalid header; assert the server's `400` is surfaced in the modal.
+- **Insufficient balance:** have the wallet stub report a balance below the price; assert the modal blocks the payment and explains why.
+- **Missing wallet:** with no wallet stub installed, assert the "Connect wallet" prompt is shown and no request is attempted.
+
+### Tracked gaps
+
+The following are **not yet covered** by E2E specs and are tracked as follow-ups to this issue:
+
+- [ ] Wallet connect mocks (stubbed Freighter / wallet provider, connected and rejected states)
+- [ ] 402 retry UX (payment prompt, automatic retry, explorer transaction link)
+- [ ] Error states (network failure, invalid input/headers, insufficient balance, missing wallet)
+
 ## Acceptance
 
 - `pnpm --filter @zentrixpay/web e2e` passes locally with one command, given a local Postgres (see [local-setup.md](local-setup.md)).
