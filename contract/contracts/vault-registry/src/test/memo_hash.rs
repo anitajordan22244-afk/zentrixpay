@@ -5,6 +5,8 @@
 // readable through `get_memo_hash` and announced by a `regmemo` event. The hash
 // is written once at registration and has no setter, so these tests pin both
 // what is stored and everything that must leave it alone.
+//
+// Integrator-facing rules and examples: contract/docs/memo-hash.md
 
 fn memo(env: &Env, fill: u8) -> BytesN<32> {
     BytesN::from_array(env, &[fill; 32])

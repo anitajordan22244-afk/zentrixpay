@@ -1210,3 +1210,227 @@ fn list_by_verification_status_pagination_works() {
     assert_eq!(page2.items.get(0).unwrap().id, id3);
     assert_eq!(page2.next_cursor, None, "no more results");
 }
+
+// ─── Negative tests for unauthorized lifecycle role actions (#382) ─────────
+
+#[test]
+fn non_admin_cannot_add_verifier() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let verifier = Address::generate(&env);
+
+    assert_eq!(
+        client.try_add_verifier(&creator),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert!(!client.is_verifier(&creator));
+    assert!(!client.is_verifier(&verifier));
+}
+
+#[test]
+fn non_admin_cannot_remove_verifier() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let verifier = Address::generate(&env);
+    client.add_verifier(&verifier);
+
+    assert_eq!(
+        client.try_remove_verifier(&creator, &verifier),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert!(client.is_verifier(&verifier));
+}
+
+#[test]
+fn non_admin_cannot_set_paused() {
+    let (env, creator, _admin, client) = setup_with_admin();
+
+    assert_eq!(
+        client.try_set_paused(&creator, &true),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert!(!client.is_paused());
+}
+
+#[test]
+fn non_admin_cannot_open_dispute() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "negdispute");
+
+    assert_eq!(
+        client.try_open_dispute(&id, &creator),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert_eq!(client.get(&id).state, ResourceState::Listed);
+}
+
+#[test]
+fn non_admin_cannot_resolve_dispute() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "negresolve");
+    client.open_dispute(&id, &admin);
+
+    assert_eq!(
+        client.try_resolve_dispute(&id, &creator, &ResourceState::Listed),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert_eq!(client.get(&id).state, ResourceState::Disputed);
+}
+
+#[test]
+fn non_admin_cannot_tombstone_resource() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "negtomb");
+
+    assert_eq!(
+        client.try_tombstone_resource(&id, &creator),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert_eq!(client.get(&id).state, ResourceState::Listed);
+}
+
+#[test]
+fn non_admin_cannot_repair_index() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let a = register_default(&env, &creator, &client, "negrepair");
+
+    assert_eq!(
+        client.try_repair_index(&creator, &Vec::from_array(&env, [a.clone()])),
+        Err(Ok(Error::NotAdmin))
+    );
+    assert_eq!(client.count(), 1);
+}
+
+#[test]
+fn non_admin_cannot_repair_tag_index() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let id = String::from_str(&env, "negtagrepair");
+    client.register(
+        &creator,
+        &id,
+        &100i128,
+        &String::from_str(&env, "ipfs://negtag"),
+        &tags(&env, &["negtag"]),
+    );
+
+    assert_eq!(
+        client.try_repair_tag_index(&creator, &String::from_str(&env, "negtag")),
+        Err(Ok(Error::NotAdmin))
+    );
+}
+
+#[test]
+fn non_admin_cannot_nominate_new_admin() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let candidate = Address::generate(&env);
+
+    assert_eq!(
+        client.try_nominate_new_admin(&creator, &candidate),
+        Err(Ok(Error::NotAdmin))
+    );
+}
+
+#[test]
+fn non_admin_cannot_accept_admin() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let candidate = Address::generate(&env);
+    client.nominate_new_admin(&candidate);
+
+    assert_eq!(
+        client.try_accept_admin(&creator),
+        Err(Ok(Error::NotAdmin))
+    );
+}
+
+#[test]
+fn non_verifier_cannot_set_verification_status_on_lifecycle_resource() {
+    let (env, creator, admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "negverif");
+    client.open_dispute(&id, &admin);
+
+    assert_eq!(
+        client.try_set_verification_status(
+            &id,
+            &creator,
+            &VerificationStatus::Verified,
+            &None::<String>,
+        ),
+        Err(Ok(Error::NotVerifier))
+    );
+    assert_eq!(client.get(&id).verified, VerificationStatus::Pending);
+}
+
+#[test]
+fn non_creator_cannot_mutate_resource_lifecycle_fields() {
+    let (env, creator, _admin, client) = setup_with_admin();
+    let id = register_default(&env, &creator, &client, "negcreator");
+    let stranger = Address::generate(&env);
+
+    assert_eq!(
+        client.try_set_price(&id, &stranger, &200i128),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(
+        client.try_update_metadata(&id, &stranger, &String::from_str(&env, "ipfs://x")),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(
+        client.try_set_tags(&id, &stranger, &tags(&env, &["x"])),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(
+        client.try_set_listed(&id, &stranger, &false),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(
+        client.try_freeze_resource(&id, &stranger),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(
+        client.try_freeze_metadata(&id, &stranger),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(
+        client.try_transfer_ownership(&id, &stranger, &Address::generate(&env)),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(client.get(&id).state, ResourceState::Listed);
+}
+
+#[test]
+fn admin_actions_before_admin_set_fail() {
+    let (env, creator, client) = setup();
+    let id = register_default(&env, &creator, &client, "negadminset");
+    let stranger = Address::generate(&env);
+
+    assert_eq!(
+        client.try_add_verifier(&stranger),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_remove_verifier(&stranger, &stranger),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_set_paused(&stranger, &true),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_open_dispute(&id, &stranger),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_resolve_dispute(&id, &stranger, &ResourceState::Listed),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_tombstone_resource(&id, &stranger),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_repair_index(&stranger, &Vec::from_array(&env, [id.clone()])),
+        Err(Ok(Error::AdminNotSet))
+    );
+    assert_eq!(
+        client.try_nominate_new_admin(&stranger, &stranger),
+        Err(Ok(Error::AdminNotSet))
+    );
+}

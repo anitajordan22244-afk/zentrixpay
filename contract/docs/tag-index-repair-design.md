@@ -51,8 +51,8 @@ behavior to resolve under pressure after a real drift incident.
 
 ## Decision
 
-When a tag index ships, pair it with a single admin-gated repair method
-following the exact shape `repair_index` already established:
+The tag index is paired with a single admin-gated repair method following
+the exact shape `repair_index` already established:
 
 ```rust
 pub fn repair_tag_index(env: Env, ids: Vec<String>) -> Result<(), Error>
@@ -84,17 +84,17 @@ tags`); unlike the pagination index, the contract does not need to be told
   pagination index is positional (a duplicate id would silently overwrite
   one slot with another, corrupting order), while a tag index has set
   semantics per tag (re-indexing the same id twice is idempotent, not
-  corrupting) — so duplicate ids in the input are harmless and may be
-  allowed rather than rejected.
+  corrupting) — so duplicate ids in the input are harmless and are allowed
+  rather than rejected.
 - **Effect**: for each input id, remove it from the `TagIndex` entry of any
   tag it no longer carries, then ensure it is present in the `TagIndex`
   entry of every tag it currently carries. `Resource.tags` is read for its
   current value only — never written, never deleted — the same
   derived-vs-canonical boundary `repair_index` maintains for the pagination
   index.
-- **Events**: a structured event (e.g. `("retagidx", ids.len())`) so
-  operators and off-chain audit tooling can see when and how broad a repair
-  ran, mirroring `repair_index`'s `reindex` event.
+- **Events**: a structured event (`("retagidx", ids.len())`) so operators
+  and off-chain audit tooling can see when and how broad a repair ran,
+  mirroring `repair_index`'s `reindex` event.
 
 ## Migration notes: tag rule changes across contract versions
 
@@ -140,12 +140,29 @@ tags`); unlike the pagination index, the contract does not need to be told
 - It does not detect drift automatically — same limitation `repair_index`
   has today. An operator (or off-chain audit tooling) still needs to notice
   a `TagIndex` entry disagreeing with `Resource.tags` and trigger a repair.
-- It does not exist yet. Until `list_by_tag`/`TagIndex` actually ships, this
-  document is a design constraint on that future work, not a runtime
-  guarantee.
 - It does not cover the still-unaddressed `CreatorResources`/`CreatorCount`
   repair gap `index-repair.md` already flags — that remains a separate,
   independent follow-up.
+
+## Open questions
+
+- **`CreatorResources`/`CreatorCount` repair gap**: still unaddressed; no
+  `repair_creator_index`-style method exists. Tracked separately from this
+  ADR.
+- **Drift detection**: no automatic detection of `TagIndex` vs
+  `Resource.tags` disagreement exists; operators must notice drift and
+  invoke `repair_tag_index` manually.
+- **Event-replay vs direct-read**: `repair_tag_index` reads tags directly
+  from `Resource(id)` storage rather than accepting them as input, but the
+  event-replay path (`register`/`settags`) remains the only way to
+  reconstruct the id list externally. Whether a future version should accept
+  an optional tag payload for cross-checking is left open.
+- **Duplicate ids**: currently allowed and idempotent; whether to reject
+  them for consistency with `repair_index`'s `DuplicateInRepair` is left
+  open.
+- **Tag rule changes across contract versions**: the "reads never
+  re-validate" guarantee is verified by inspection only; no runtime test
+  covers it (see Tests below).
 
 ## Tests
 
@@ -156,10 +173,10 @@ calls (including removing all tags and re-adding a different set), then
 replays only the `register`/`settags` events — never calling `get` — to
 reconstruct each resource's current tag set, and asserts the reconstruction
 matches `Resource.tags` exactly. This is the empirical basis for this ADR's
-"no third source of truth needed" claim: an off-chain indexer (or an
-eventual `repair_tag_index` implementation choosing the event-replay path
-over the direct-storage-read path) has everything it needs from the existing
-event log.
+"no third source of truth needed" claim: an off-chain indexer (or
+`repair_tag_index` callers choosing the event-replay path to build the id
+list over a direct-storage-read snapshot) has everything it needs from the
+existing event log.
 
 The "reads never re-validate" claim in
 [Migration notes](#migration-notes-tag-rule-changes-across-contract-versions)

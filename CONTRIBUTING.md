@@ -6,6 +6,7 @@ Thanks for your interest in contributing to ZentrixPay! This guide will walk you
 
 - **Node.js** — version 20 or newer (we recommend the latest LTS).
 - **pnpm** — we use pnpm as our package manager. It is enabled via Corepack, which ships with Node.js.
+- **Rust** — a stable Rust toolchain (via [rustup](https://rustup.rs/)) for the smart contracts in `contract/`.
 - **Git** — for cloning and version control.
 
 ## Setup
@@ -107,6 +108,14 @@ cd server
 pnpm test
 ```
 
+The smart contracts in `contract/` are a Rust workspace and are tested with Cargo rather than pnpm. Run them locally with:
+
+```bash
+cargo test --manifest-path contract/Cargo.toml
+```
+
+CI runs this same suite in the `Contract tests` job (`.github/workflows/contract-tests.yml`), which is triggered on changes to `contract/**` and to the workflow file itself. It installs a stable Rust toolchain and runs `cargo test --manifest-path contract/Cargo.toml --workspace`. This job is a required check, so contract tests must pass before a PR can merge.
+
 Before opening a pull request, make sure the tests for every package you touched pass.
 
 ## Finding and picking up issues
@@ -140,6 +149,7 @@ Before opening a pull request, make sure the tests for every package you touched
 
 - **Required checks.** A PR can only merge when these checks pass:
   - `Typecheck, build, lint, and tests` and `Contract formatting, lint, and tests` (the `PR checks` workflow, `.github/workflows/pr.yml`)
+  - `Contract tests` (the `Contract tests` workflow, `.github/workflows/contract-tests.yml`)
   - `migrate` (the `Migrate CI` workflow, `.github/workflows/migrate-ci.yml`)
 - **Up to date.** The branch must be up to date with `main` before it merges.
 - **Merge queue.** PRs land through GitHub's merge queue, not by clicking merge directly. Choose **Merge when ready** and the queue rebuilds your PR on top of `main` plus every PR queued ahead of it, re-runs the required checks on that combined result (the `merge_group` trigger), and merges only if they pass. Two PRs that are each green alone but break each other together are caught here instead of on `main`.
@@ -171,6 +181,7 @@ code while resolving conflicts. When you merge or rebase `main` into your branch
    ```bash
    pnpm --filter server typecheck
    pnpm -r test
+   cargo test --manifest-path contract/Cargo.toml
    ```
 
 4. **Tick the conflict checklist item** in the PR template, and mention in the
