@@ -35,6 +35,7 @@ export function ApiDetailPage() {
 
   const [trying, setTrying] = useState<PublicApi | null>(null);
   const [toast, setToast] = useState<{ message: string; fallbackUrl?: string } | null>(null);
+  const [copying, setCopying] = useState(false);
 
   const {
     status,
@@ -43,11 +44,15 @@ export function ApiDetailPage() {
   } = useAsync<PublicApi>((signal) => fetchApiById(id ?? "", signal), [id]);
 
   async function copy(text: string) {
+    if (copying) return;
+    setCopying(true);
     try {
       await navigator.clipboard.writeText(text);
       setToast({ message: t("catalog.copied_to_clipboard") });
     } catch {
       setToast({ message: t("catalog.copy_this_url"), fallbackUrl: text });
+    } finally {
+      setCopying(false);
     }
   }
 
@@ -171,9 +176,21 @@ export function ApiDetailPage() {
                       </code>
                       <button
                         onClick={() => copy(api.proxyUrl)}
-                        className="shrink-0 rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                        disabled={copying}
+                        aria-busy={copying}
+                        className="shrink-0 rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
                       >
-                        {t("api_detail.copy_url")}
+                        {copying ? (
+                          <span className="inline-flex items-center gap-1">
+                            <span
+                              aria-hidden="true"
+                              className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+                            />
+                            {t("api_detail.copy_url")}
+                          </span>
+                        ) : (
+                          t("api_detail.copy_url")
+                        )}
                       </button>
                     </dd>
                   </div>
@@ -182,7 +199,9 @@ export function ApiDetailPage() {
                 {/* Actions */}
                 <button
                   onClick={() => setTrying(api)}
-                  className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                  disabled={trying !== null}
+                  aria-busy={trying !== null}
+                  className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {t("api_detail.try_it")}
                 </button>

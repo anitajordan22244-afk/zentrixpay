@@ -115,7 +115,10 @@ export function ApiDetailModal({ api, onTry, onClose }: Props) {
 
         <h3 className="mb-1 font-semibold text-gray-900 dark:text-gray-100">Endpoints</h3>
         {status === "error" && (
-          <ErrorBanner message={error ?? "Failed to load endpoints"} onRetry={retry} />
+          <ErrorBanner
+            message={error ?? "Failed to load endpoints"}
+            onRetry={status === "loading" ? undefined : retry}
+          />
         )}
         {(status === "loading" || status === "idle") && !data && (
           <div className="h-24 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-700" />
@@ -146,9 +149,11 @@ export function ApiDetailModal({ api, onTry, onClose }: Props) {
         <div className="mt-4 flex justify-end">
           <button
             onClick={() => onTry(api)}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            disabled={status === "loading" || status === "idle"}
+            aria-busy={status === "loading" || status === "idle"}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Try it
+            {status === "loading" || status === "idle" ? "Loading…" : "Try it"}
           </button>
         </div>
       </div>

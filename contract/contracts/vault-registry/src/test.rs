@@ -261,6 +261,88 @@ fn register_batch_handles_partial_failures() {
     assert_eq!(err2, Error::InvalidPrice as u32);
 }
 
+// ─── Error code contract (#363) ────────────────────────────────────────────
+
+/// Every `Error` variant must have a unique, stable numeric discriminant, and
+/// the `ERROR_SCHEMA` table in lib.rs must agree with the enum on both the
+/// code and the variant name. This pins the error-code contract so a future
+/// renumbering or rename cannot silently break clients.
+#[test]
+fn error_schema_codes_are_unique_and_match_enum_discriminants() {
+    let mut seen_codes: std::vec::Vec<u32> = std::vec::Vec::new();
+    let mut seen_names: std::vec::Vec<&str> = std::vec::Vec::new();
+
+    for (code, name, desc) in ERROR_SCHEMA {
+        assert!(
+            !seen_codes.contains(code),
+            "ERROR_SCHEMA contains duplicate error code {code} ({name})"
+        );
+        assert!(
+            !seen_names.contains(name),
+            "ERROR_SCHEMA contains duplicate error name `{name}`"
+        );
+        assert!(
+            !desc.is_empty(),
+            "ERROR_SCHEMA entry {code}/{name} must have a non-empty description"
+        );
+        seen_codes.push(*code);
+        seen_names.push(name);
+    }
+
+    // Spot-check that the schema codes line up with the enum discriminants for
+    // the most commonly asserted variants.
+    let expected: [(u32, &str); 6] = [
+        (Error::AlreadyRegistered as u32, "AlreadyRegistered"),
+        (Error::InvalidPrice as u32, "InvalidPrice"),
+        (Error::BatchTooLarge as u32, "BatchTooLarge"),
+        (Error::ContractPaused as u32, "ContractPaused"),
+        (Error::NotFound as u32, "NotFound"),
+        (Error::MetadataTooLong as u32, "MetadataTooLong"),
+    ];
+    for (code, name) in expected {
+        assert!(
+            ERROR_SCHEMA
+                .iter()
+                .any(|(schema_code, schema_name, _)| *schema_code == code && *schema_name == name),
+            "ERROR_SCHEMA is missing {code}/{name} or its code drifted from the enum"
+        );
+    }
+}
+
+/// Error codes returned by the contract must be stable across the public
+/// entry points that share a validation rule. `register` and `register_batch`
+/// must agree on the code for the same failure (e.g. invalid price).
+#[test]
+fn register_and_register_batch_agree_on_error_codes() {
+    let (env, creator, client) = setup();
+
+    // Single register with an invalid price.
+    let single = client.try_register(
+        &creator,
+        &String::from_str(&env, "errparity1"),
+        &0i128,
+        &String::from_str(&env, "ipfs://m"),
+        &empty_tags(&env),
+    );
+    assert_eq!(single, Err(Ok(Error::InvalidPrice)));
+
+    // Batch register with the same invalid price must report the same code.
+    let mut items = Vec::new(&env);
+    items.push_back(BatchRegisterItem {
+        id: String::from_str(&env, "errparity2"),
+        price: 0i128,
+        metadata: String::from_str(&env, "ipfs://m"),
+        tags: empty_tags(&env),
+        content_hash: None,
+    });
+    let result = client.register_batch(&creator, &items);
+    assert_eq!(result.succeeded.len(), 0);
+    assert_eq!(result.failed.len(), 1);
+    let (idx, err) = result.failed.get(0).unwrap();
+    assert_eq!(idx, 0);
+    assert_eq!(err, Error::InvalidPrice as u32);
+}
+
 #[test]
 fn register_batch_rejects_oversized_batch() {
     let (env, creator, client) = setup();

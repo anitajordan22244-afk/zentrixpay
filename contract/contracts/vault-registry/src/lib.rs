@@ -1184,43 +1184,73 @@ pub struct Lease {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
+    /// A resource is already registered under the supplied id.
     AlreadyRegistered = 1,
+    /// No resource exists under the supplied id.
     NotFound = 2,
     /// A price is `<= 0`, exceeds `MAX_PRICE`, or is not strictly greater than
     /// the combined active `platform_fee_bps + royalty_bps`
     /// (creator-share invariant — see `validate_price`).
     InvalidPrice = 3,
+    /// A metadata pointer exceeds `MAX_METADATA_POINTER_LEN`.
     MetadataTooLong = 4,
+    /// A tag is empty, too long, or otherwise malformed.
     InvalidTag = 5,
+    /// The caller is not authorised to perform this action.
     Unauthorized = 6,
+    /// No pending admin nomination exists.
     PendingAdminNotSet = 7,
+    /// A pending admin nomination is already outstanding.
     PendingAdminAlreadySet = 8,
+    /// The nominated admin is the same address as the current admin.
     SameAdmin = 9,
+    /// A terms hash exceeds `MAX_TERMS_HASH_LEN`.
     TermsHashTooLong = 10,
+    /// A resource id is empty, too long, or contains invalid characters.
     InvalidResourceId = 11,
+    /// A metadata pointer is not a valid pointer value.
     InvalidMetadataPointer = 12,
+    /// A metadata pointer is empty.
     EmptyMetadata = 13,
+    /// The caller is already the owner of the resource.
     AlreadyOwner = 14,
+    /// No pending ownership transfer exists for the resource.
     NoPendingTransfer = 15,
+    /// The supplied id is reserved and cannot be registered.
     ReservedId = 16,
+    /// A price exceeds `MAX_PRICE`.
     PriceExceedsMax = 17,
+    /// No admin has been configured.
     AdminNotSet = 18,
+    /// The caller does not hold the verifier role.
     NotVerifier = 19,
+    /// The requested verification status transition is not permitted.
     InvalidVerificationTransition = 20,
+    /// The resource is already frozen.
     AlreadyFrozen = 21,
+    /// The resource's metadata is frozen and cannot be modified.
     MetadataFrozen = 22,
+    /// A repair operation encountered a duplicate entry.
     DuplicateInRepair = 23,
     /// A payment or refund `tx_hash` is empty or exceeds `MAX_TX_HASH_LEN` (128 bytes).
     InvalidTxHash = 24,
     /// A payment/refund `amount` is `<= 0`, or a refund window is invalid.
     InvalidPaymentAmount = 25,
+    /// The caller does not hold the moderator role.
     NotModerator = 26,
+    /// The resource is already flagged.
     AlreadyFlagged = 27,
+    /// The resource is not flagged.
     NotFlagged = 28,
+    /// The requested resource lifecycle transition is not permitted.
     InvalidLifecycleTransition = 29,
+    /// The resource is not in a state that permits mutation.
     ResourceNotMutable = 30,
+    /// The network id has already been initialised.
     NetworkAlreadyInitialized = 31,
+    /// The supplied network id does not match the ledger's network id.
     NetworkIdMismatch = 32,
+    /// The network id has not been initialised.
     NetworkNotInitialized = 33,
     /// A fee or fee-destination basis-point value exceeds its configured ceiling.
     FeeBpsTooHigh = 34,
