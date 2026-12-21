@@ -55,14 +55,16 @@ export async function spendSignedApiCredit(req: Request, res: Response, next: Ne
   }
 
   // Enforce daily spend limit per wallet per API
-  const price = resolveApiPrice(
-    api,
-    req.method,
-    Array.isArray(req.params.path)
-      ? (req.params.path as string[]).length
-        ? `/${(req.params.path as string[]).join("/")}`
-        : "/"
-      : "/",
+  const price = Number(
+    resolveApiPrice(
+      api,
+      req.method,
+      Array.isArray(req.params.path)
+        ? (req.params.path as string[]).length
+          ? `/${(req.params.path as string[]).join("/")}`
+          : "/"
+        : "/",
+    ),
   );
   const today = new Date().toISOString().slice(0, 10);
   const key = `${walletAddress}:${api.id}`;

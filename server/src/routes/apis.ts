@@ -115,7 +115,7 @@ function apiCreditBundlePrice(api: ApiRow, calls: number): string {
 
 function sendServiceError(res: Response, err: unknown): void {
   if (err instanceof ApiServiceError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.statusCode).json({ error: err.message });
     return;
   }
   throw err;
