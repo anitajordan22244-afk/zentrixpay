@@ -198,24 +198,70 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
       )}
 
       {status === "loading" && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-40 animate-pulse rounded-xl bg-gray-200 dark:bg-gray-800" />
+        <div
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          role="status"
+          aria-busy="true"
+          aria-live="polite"
+        >
+          <span className="sr-only">{t("catalog.loading", { defaultValue: "Loading APIs…" })}</span>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              aria-hidden="true"
+              className="flex min-w-0 flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="h-5 w-2/3 animate-pulse rounded bg-gray-200 dark:bg-gray-700" />
+                <div className="h-5 w-16 shrink-0 animate-pulse rounded-full bg-gray-200 dark:bg-gray-700" />
+              </div>
+              <div className="h-3 w-full animate-pulse rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="h-3 w-5/6 animate-pulse rounded bg-gray-200 dark:bg-gray-700" />
+              <div className="flex gap-1">
+                <div className="h-5 w-12 animate-pulse rounded bg-gray-100 dark:bg-gray-700/60" />
+                <div className="h-5 w-12 animate-pulse rounded bg-gray-100 dark:bg-gray-700/60" />
+              </div>
+              <div className="mt-auto flex gap-2">
+                <div className="h-8 flex-1 animate-pulse rounded-lg bg-gray-200 dark:bg-gray-700" />
+                <div className="h-8 w-20 animate-pulse rounded-lg bg-gray-200 dark:bg-gray-700" />
+              </div>
+            </div>
           ))}
         </div>
       )}
 
       {loaded && items.length === 0 && (
-        <p className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-          {activeTags.length > 0
-            ? t("catalog.empty_no_match_tags", {
-                defaultValue: `No APIs matched tags: ${activeTags.map((t) => `#${t}`).join(", ")}`,
-                tags: activeTags.map((t) => `#${t}`).join(", "),
-              })
-            : debounced
-              ? t("catalog.empty_no_match", { query: debounced })
-              : t("catalog.empty_no_apis")}
-        </p>
+        <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+          <p>
+            {activeTags.length > 0
+              ? t("catalog.empty_no_match_tags", {
+                  defaultValue: `No APIs matched tags: ${activeTags.map((tag) => `#${tag}`).join(", ")}`,
+                  tags: activeTags.map((tag) => `#${tag}`).join(", "),
+                })
+              : debounced
+                ? t("catalog.empty_no_match", { query: debounced })
+                : t("catalog.empty_no_apis")}
+          </p>
+          {(activeTags.length > 0 || debounced) && (
+            <>
+              <p className="mt-2">
+                {t("catalog.empty_filtered_hint", {
+                  defaultValue:
+                    "Try a different search term, remove some tags, or clear all filters to see every API.",
+                })}
+              </p>
+              <button
+                onClick={() => {
+                  setQuery("");
+                  setTagInput("");
+                }}
+                className="mt-4 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+              >
+                {t("catalog.clear_filters", { defaultValue: "Clear search and filters" })}
+              </button>
+            </>
+          )}
+        </div>
       )}
 
       {loaded && items.length > 0 && (
@@ -227,7 +273,9 @@ export function ApiCatalog({ onTry, onView, onCopy }: Props) {
                 className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
               >
                 <div className="mb-1 flex items-start justify-between gap-2">
-                  <h3 className="min-w-0 break-words font-semibold text-gray-900 dark:text-gray-100">{api.name}</h3>
+                  <h3 className="min-w-0 break-words font-semibold text-gray-900 dark:text-gray-100">
+                    {api.name}
+                  </h3>
                   <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-2 py-0.5 text-sm font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
                     {api.price} USDC
                     <span className="font-normal text-indigo-500 dark:text-indigo-400">
