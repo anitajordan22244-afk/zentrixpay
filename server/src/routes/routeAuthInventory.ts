@@ -58,6 +58,7 @@ export const ROUTE_AUTH_INVENTORY: Readonly<Record<string, RouteGuard>> = {
   // Payer reads
   "GET /payers/:address/calls": "walletSignature",
   "GET /payers/:address/entitlements": "walletSignature",
+  "POST /payers/:address/spend-cap": "walletSignature",
 
   // Webhooks
   "POST /apis/:id/webhook/secret/rotate": "apiKey",

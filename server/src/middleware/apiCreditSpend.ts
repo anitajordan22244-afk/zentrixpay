@@ -1,3 +1,5 @@
+// Issue #469: spending limits are stored in Postgres (callerSpendCaps, callerDailySpend)
+// and survive restarts; callers set their own cap via the signed credit spend headers.
 import type { NextFunction, Request, Response } from "express";
 import { config } from "../config.js";
 import {
