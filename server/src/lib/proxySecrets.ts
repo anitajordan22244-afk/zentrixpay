@@ -47,7 +47,7 @@ export function rewriteResponseHeader(
  * Reads from the PAYMENT-SIGNATURE or X-PAYMENT header.
  */
 export function payerFrom(req: Request): string {
-  const header = req.headers["payment-signature"] ?? req.headers["x-payment"];
+  const header = req.headers.get("payment-signature") ?? req.headers.get("x-payment");
   if (typeof header !== "string") return "unknown";
   // This is a simplified version - in production we'd use parsePayerFromXPayment
   // but we avoid circular imports by not importing it here.

@@ -699,6 +699,21 @@ export async function countFreeCallsToday(apiId: string, payerAddress: string): 
 
 // ── Health checks (#35) ──────────────────────────────────────────────────────
 
+/**
+ * Resolve the health-check URL for an API by joining its configured healthPath
+ * against the upstream base URL (origin + base pathname, no secrets injected).
+ * Returns a URL object ready for the health-check worker to use.
+ */
+export function healthCheckUrl(api: ApiRow): URL {
+  const base = new URL(api.upstreamUrl);
+  const basePath = base.pathname.replace(/\/+$/, "");
+  const healthPath = (api.healthPath ?? "").replace(/^\/+/, "");
+  const fullPath = healthPath ? `${basePath}/${healthPath}` : basePath || "/";
+  const result = new URL(base.origin);
+  result.pathname = fullPath;
+  return result;
+}
+
 /** Listed APIs with a health path, healthy or not (unhealthy ones must be able to recover). */
 export async function listApisForHealthCheck(): Promise<ApiRow[]> {
   return db

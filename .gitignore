@@ -53,3 +53,28 @@ package-lock.json
 
 # Vitest JSON reports written in CI (#188)
 vitest-report.json
+
+# Snapshots
+**/*.snap
+
+# Test output
+coverage/
+*.lcov
+
+# Build artifacts
+build/
+.next/
+out/
+
+# OS / editor
+Thumbs.db
+.vscode/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Env
+.env.*
+!.env.example
