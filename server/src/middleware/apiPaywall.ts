@@ -95,12 +95,7 @@ export function createApiPaywall(options: ApiPaywallOptions = {}): RequestHandle
 
     // Already paid for or free: signed credit spend, active pass, free quota
     // or the owner's sandbox call.
-    if (
-      res.locals.creditPayer ||
-      res.locals.passId ||
-      res.locals.freeCall ||
-      res.locals.ownerSandbox
-    ) {
+    if (res.locals.creditPayer || res.locals.passId || res.locals.freeCall) {
       next();
       return;
     }
@@ -218,16 +213,6 @@ export async function checkPayerAccess(
       res.status(403).json({ error: "This API is restricted to approved wallets" });
       return;
     }
-  }
-
-  // ── Issue #229: owner sandbox ─────────────────────────────────────────────
-  const providerKey = (api as { providerKey?: string }).providerKey;
-  const headerKey =
-    typeof req.headers["x-provider-key"] === "string" ? req.headers["x-provider-key"] : undefined;
-  if (providerKey && headerKey && headerKey === providerKey) {
-    res.locals.ownerSandbox = true;
-    next();
-    return;
   }
 
   // ── Issue #30: active pass check ──────────────────────────────────────────

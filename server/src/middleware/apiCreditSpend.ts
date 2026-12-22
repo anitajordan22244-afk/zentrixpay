@@ -5,12 +5,13 @@ import {
   verifyApiCreditSpendSignature,
 } from "../lib/apiCreditSignature.js";
 import { resolveApiPrice } from "./apiPaywall.js";
-
-// Simple in‑memory store for daily spend limits per wallet per API.
-const DAILY_SPEND_LIMIT = 1000; // hard‑coded limit (in the same units as API price)
-const dailySpendMap = new Map<string, { date: string; amount: number }>();
 import type { ApiRow } from "../db/schema.js";
 import { ApiCreditError, spendApiCredit } from "../services/apiCredits.js";
+import { db } from "../db/client.js";
+import { callerSpendCaps, callerDailySpend } from "../db/schema.js";
+import { and, eq, sql } from "drizzle-orm";
+import { createId } from "@paralleldrive/cuid2";
+import { usdcToStroops } from "../utils/usdc.js";
 
 const CREDIT_HEADERS = [
   "x-credit-wallet",
@@ -18,6 +19,67 @@ const CREDIT_HEADERS = [
   "x-credit-nonce",
   "x-credit-signature",
 ] as const;
+
+/** Default daily spend limit (USDC) when no per-wallet cap is configured. */
+const DEFAULT_DAILY_CAP_USDC = "1000";
+
+/**
+ * Look up the per-wallet cap for this API, falling back to the default.
+ * Returns the cap as a USDC string.
+ */
+async function getDailyCap(apiId: string, walletAddress: string): Promise<string> {
+  const [row] = await db
+    .select({ dailyCapUsdc: callerSpendCaps.dailyCapUsdc })
+    .from(callerSpendCaps)
+    .where(and(eq(callerSpendCaps.apiId, apiId), eq(callerSpendCaps.walletAddress, walletAddress)))
+    .limit(1);
+  return row?.dailyCapUsdc ?? DEFAULT_DAILY_CAP_USDC;
+}
+
+/**
+ * Returns the amount already spent today (UTC) by this wallet for this API.
+ * Returns "0" if no record exists.
+ */
+async function getTodaySpend(apiId: string, walletAddress: string): Promise<string> {
+  const today = new Date().toISOString().slice(0, 10);
+  const [row] = await db
+    .select({ totalUsdc: callerDailySpend.totalUsdc })
+    .from(callerDailySpend)
+    .where(
+      and(
+        eq(callerDailySpend.apiId, apiId),
+        eq(callerDailySpend.walletAddress, walletAddress),
+        eq(callerDailySpend.date, today),
+      ),
+    )
+    .limit(1);
+  return row?.totalUsdc ?? "0";
+}
+
+/**
+ * Add `amount` (USDC string) to this wallet's daily spend total for this API,
+ * upserting the row for today.
+ */
+async function addTodaySpend(apiId: string, walletAddress: string, amount: string): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  await db
+    .insert(callerDailySpend)
+    .values({
+      id: createId(),
+      apiId,
+      walletAddress,
+      date: today,
+      totalUsdc: amount,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [callerDailySpend.apiId, callerDailySpend.walletAddress, callerDailySpend.date],
+      set: {
+        totalUsdc: sql`(${callerDailySpend.totalUsdc}::numeric + ${amount}::numeric)::text`,
+        updatedAt: new Date(),
+      },
+    });
+}
 
 export async function spendSignedApiCredit(req: Request, res: Response, next: NextFunction) {
   const present = CREDIT_HEADERS.some((name) => req.headers[name] !== undefined);
@@ -54,7 +116,7 @@ export async function spendSignedApiCredit(req: Request, res: Response, next: Ne
     return res.status(403).json({ error: "This API is restricted to approved wallets" });
   }
 
-  // Enforce daily spend limit per wallet per API
+  // Enforce daily spend limit per wallet per API (DB-backed, survives restarts)
   const price = resolveApiPrice(
     api,
     req.method,
@@ -64,20 +126,25 @@ export async function spendSignedApiCredit(req: Request, res: Response, next: Ne
         : "/"
       : "/",
   );
-  const today = new Date().toISOString().slice(0, 10);
-  const key = `${walletAddress}:${api.id}`;
-  const record = dailySpendMap.get(key);
-  if (record && record.date === today) {
-    if (record.amount + price > DAILY_SPEND_LIMIT) {
-      return res.status(403).json({ error: "Daily spend limit reached for this wallet and API" });
-    }
-    record.amount += price;
-  } else {
-    dailySpendMap.set(key, { date: today, amount: price });
+
+  const [cap, spent] = await Promise.all([
+    getDailyCap(api.id, walletAddress),
+    getTodaySpend(api.id, walletAddress),
+  ]);
+
+  const capStroops = usdcToStroops(cap);
+  const spentStroops = usdcToStroops(spent);
+  const priceStroops = usdcToStroops(price);
+
+  if (spentStroops + priceStroops > capStroops) {
+    return res.status(403).json({ error: "Daily spend limit reached for this wallet and API" });
   }
 
   try {
     const balance = await spendApiCredit({ apiId: api.id, walletAddress, nonce });
+    // Record the spend in DB after successful credit deduction
+    await addTodaySpend(api.id, walletAddress, price);
+
     res.locals.creditPayer = walletAddress;
     res.locals.apiCreditBalance = balance;
     res.locals.apiCallPrice = resolveApiPrice(
