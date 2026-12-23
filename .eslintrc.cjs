@@ -45,4 +45,24 @@ module.exports = {
     "@typescript-eslint/no-namespace": "off",
     "@typescript-eslint/triple-slash-reference": "off",
   },
+  overrides: [
+    {
+      // The server is Node ESM (moduleResolution: nodenext), where a relative
+      // import without ".js" compiles and then fails at runtime on module
+      // load (#456). Vitest-only test files are excluded: they resolve both
+      // spellings and are never part of the built output.
+      files: ["server/src/**/*.ts"],
+      excludedFiles: ["server/src/**/*.test.ts"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          {
+            selector: "ImportDeclaration[source.value=/^\\.\\.?\\/(?!.*\\.js$)/]",
+            message:
+              "Relative imports in server/src must end with .js: the server runs as Node ESM.",
+          },
+        ],
+      },
+    },
+  ],
 };

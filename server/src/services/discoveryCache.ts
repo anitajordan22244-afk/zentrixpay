@@ -1,7 +1,7 @@
-import type { Api } from "../types/api";
+import type { ApiRow } from "../db/schema.js";
 
 interface CacheEntry {
-  data: Api[];
+  data: ApiRow[];
   expiresAt: number;
 }
 
@@ -14,7 +14,7 @@ export function setDiscoveryCacheTtl(ms: number): void {
   ttlMs = ms;
 }
 
-export function getDiscoveryCache(): Api[] | null {
+export function getDiscoveryCache(): ApiRow[] | null {
   if (!cache) return null;
   if (Date.now() >= cache.expiresAt) {
     cache = null;
@@ -23,7 +23,7 @@ export function getDiscoveryCache(): Api[] | null {
   return cache.data;
 }
 
-export function setDiscoveryCache(data: Api[]): void {
+export function setDiscoveryCache(data: ApiRow[]): void {
   cache = { data, expiresAt: Date.now() + ttlMs };
 }
 
