@@ -4,10 +4,14 @@ import {
   MAX_OPENAPI_SPEC_DEPTH,
   OpenApiSpecError,
   OpenApiSpecTooLargeError,
+  groupOpenApiOperations,
+  openApiPreviewStatus,
   openApiSpecDepth,
+  openApiSpecErrorStatus,
   parseOpenApiSpec,
+  previewOpenApiImport,
   publicOpenApiSpec,
-} from "./openApiSpec";
+} from "./openApiSpec.js";
 
 const base = {
   openapi: "3.0.3",
@@ -62,6 +66,68 @@ describe("parseOpenApiSpec size and depth limits (#214)", () => {
 
   it("still rejects non-OpenAPI-3 documents", () => {
     expect(() => parseOpenApiSpec({ ...base, openapi: "2.0" })).toThrow(OpenApiSpecError);
+  });
+
+  it("rejects malformed shapes with OpenApiSpecError instead of throwing on `unknown`", () => {
+    expect(() => parseOpenApiSpec("just a scalar")).toThrow(OpenApiSpecError);
+    expect(() => parseOpenApiSpec([base] as unknown as Record<string, unknown>)).toThrow(
+      OpenApiSpecError,
+    );
+    expect(() => parseOpenApiSpec({ ...base, paths: ["/forecast"] })).toThrow(OpenApiSpecError);
+    expect(() => parseOpenApiSpec({ ...base, info: "Weather" })).toThrow(OpenApiSpecError);
+  });
+});
+
+describe("malformed specs answer 400, oversized ones 413 (#457)", () => {
+  it("maps spec errors to route statuses", () => {
+    expect(openApiSpecErrorStatus(new OpenApiSpecTooLargeError("too big"))).toBe(413);
+    expect(openApiSpecErrorStatus(new OpenApiSpecError("bad shape"))).toBe(400);
+    expect(openApiSpecErrorStatus(new Error("unrelated"))).toBeNull();
+  });
+
+  it("reports a malformed preview as errors the routes answer with 400", () => {
+    const result = previewOpenApiImport({ ...base, paths: "nope" });
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.tooLarge).toBe(false);
+    expect(openApiPreviewStatus(result)).toBe(400);
+    expect(openApiPreviewStatus({ errors: [], tooLarge: false })).toBe(200);
+    expect(openApiPreviewStatus({ errors: [], tooLarge: true })).toBe(413);
+  });
+});
+
+describe("groupOpenApiOperations narrows path items before reading them (#457)", () => {
+  const spec = {
+    ...base,
+    servers: [{ url: "https://up.test/v1" }],
+    paths: {
+      "/forecast": { get: { summary: "Forecast", operationId: "forecast" } },
+      // Malformed path items must be skipped, not dereferenced as objects.
+      "/junk": "not an object",
+      "/array": [{ get: { summary: "nested" } }],
+    },
+  } as unknown as Record<string, unknown>;
+
+  it("keeps operations from object path items and ignores malformed ones", () => {
+    const groups = groupOpenApiOperations(spec);
+    const operations = groups.flatMap((group) => group.operations);
+    expect(operations).toEqual([
+      {
+        method: "GET",
+        path: "/forecast",
+        operationId: "forecast",
+        summary: "Forecast",
+        tags: [],
+      },
+    ]);
+    expect(groups[0].serverUrl).toBe("https://up.test/v1");
+  });
+
+  it("builds each group's subset spec from guarded path items only", () => {
+    const [group] = groupOpenApiOperations(spec);
+    const paths = group.spec.paths as Record<string, Record<string, unknown>>;
+    expect(paths).toEqual({
+      "/forecast": { get: { summary: "Forecast", operationId: "forecast" } },
+    });
   });
 });
 

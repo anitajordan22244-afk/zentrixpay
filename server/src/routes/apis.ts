@@ -99,7 +99,7 @@ import {
 import { config, upstreamKeyRing } from "../config.js";
 import { ProxyBufferSemaphore, proxyBufferConcurrency } from "../middleware/proxyBuffer.js";
 import { importBulkOpenApi, previewBulkOpenApi } from "../services/openApiImport.js";
-import { OpenApiSpecTooLargeError } from "../services/openApiSpec.js";
+import { openApiPreviewStatus, openApiSpecErrorStatus } from "../services/openApiSpec.js";
 import { proxyTrackingMiddleware } from "../middleware/proxyTracking.js";
 
 const router = Router();
@@ -137,10 +137,8 @@ router.post(
       return;
     }
     const result = previewBulkOpenApi(raw);
-    // Issue #214: oversized documents are 413; other validation failures stay 422.
-    res
-      .status(result.tooLarge ? 413 : result.errors.length > 0 ? 422 : 200)
-      .json({ groups: result.groups, errors: result.errors });
+    // Issue #214: oversized documents are 413; a malformed document is 400.
+    res.status(openApiPreviewStatus(result)).json({ groups: result.groups, errors: result.errors });
   },
 );
 
@@ -164,8 +162,10 @@ router.post("/apis/import", apiKeyAuth, openApiUpload.single("document"), async 
     });
     res.status(201).json(result);
   } catch (error) {
+    // A malformed spec is the caller's document being wrong: answer 400, and
+    // 413 only for the size cap (#214/#457).
     res
-      .status(error instanceof OpenApiSpecTooLargeError ? 413 : 422)
+      .status(openApiSpecErrorStatus(error) ?? 422)
       .json({ error: error instanceof Error ? error.message : "OpenAPI import failed" });
   }
 });
