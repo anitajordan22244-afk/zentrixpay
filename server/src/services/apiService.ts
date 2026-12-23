@@ -562,65 +562,28 @@ export async function updateApi(api: ApiRow, input: UpdateApiInput): Promise<Api
     Object.assign(changes, { healthPath: input.healthPath }, RESET_HEALTH);
   }
 
-  const updates: Partial<ApiRecord> = {};
-  const changes: Array<{ field: string; oldValue: unknown; newValue: unknown }> = [];
-
-  for (const field of AUDITED_FIELDS) {
-    if (!(field in input)) {
-      continue;
-    }
-    const newValue = input[field];
-    const oldValue = existing[field as keyof ApiRecord];
-    if (normalizeForCompare(oldValue) !== normalizeForCompare(newValue)) {
-      updates[field as keyof ApiRecord] = newValue as never;
-      changes.push({ field, oldValue, newValue });
-    }
+  const upstreamUrlChanged =
+    input.upstreamUrl !== undefined && input.upstreamUrl !== api.upstreamUrl;
+  if (input.upstreamUrl !== undefined) {
+    changes.upstreamUrl = checkedUpstreamUrl(input.upstreamUrl);
   }
-
-  if (changes.length === 0) {
-    return toOwnerApi(existing);
-  }
-
-  const now = new Date().toISOString();
-  updates.updatedAt = now;
-
-  // If the upstream URL changed, ownership must be re-verified.
-  const upstreamChanged = changes.some((c) => c.field === "upstreamUrl");
-  if (upstreamChanged) {
+  if (upstreamUrlChanged) {
     const verified = await verifyOwnership(
-      (updates.upstreamUrl as string) ?? existing.upstreamUrl,
-      existing.ownershipToken,
+      changes.upstreamUrl as string,
+      api.ownershipToken,
     );
-    updates.ownershipVerified = verified;
-    updates.listed = verified;
+    Object.assign(changes, { ownershipVerifiedAt: verified ? new Date() : null, listed: verified });
   }
 
-  await db("apis").where({ id }).update(updates);
+  const [updated] = await db
+    .update(apis)
+    .set(changes)
+    .where(eq(apis.id, api.id))
+    .returning();
 
-  for (const change of changes) {
-    await recordChange(id, change.field, change.oldValue, change.newValue, publisherId);
-  }
-
-  const updated = await db<ApiRecord>("apis").where({ id }).first();
-  return updated ? toOwnerApi(updated) : null;
-}
-
-export async function listApiChanges(apiId: string): Promise<ApiChangeRecord[]> {
-  const rows = await db<ApiChangeRecord>("api_changes")
-    .where({ apiId })
-    .orderBy("createdAt", "desc");
-  return rows;
-}
-
-export async function getApiChangesForOwner(
-  apiId: string,
-  publisherId: string,
-): Promise<ApiChangeRecord[] | null> {
-  const existing = await db<ApiRecord>("apis").where({ id: apiId, publisherId }).first();
-  if (!existing) {
-    return null;
-  }
-  return listApiChanges(apiId);
+  if (!updated) throw new ApiServiceError(404, "API not found");
+  invalidateApiCache(api.id);
+  return updated;
 }
 
 // ── Access passes (#30) ──────────────────────────────────────────────────────
@@ -701,6 +664,21 @@ export async function countFreeCallsToday(apiId: string, payerAddress: string): 
 }
 
 // ── Health checks (#35) ──────────────────────────────────────────────────────
+
+/**
+ * Resolve the health-check URL for an API by joining its configured healthPath
+ * against the upstream base URL (origin + base pathname, no secrets injected).
+ * Returns a URL object ready for the health-check worker to use.
+ */
+export function healthCheckUrl(api: ApiRow): URL {
+  const base = new URL(api.upstreamUrl);
+  const basePath = base.pathname.replace(/\/+$/, "");
+  const healthPath = (api.healthPath ?? "").replace(/^\/+/, "");
+  const fullPath = healthPath ? `${basePath}/${healthPath}` : basePath || "/";
+  const result = new URL(base.origin);
+  result.pathname = fullPath;
+  return result;
+}
 
 /** Listed APIs with a health path, healthy or not (unhealthy ones must be able to recover). */
 export async function listApisForHealthCheck(): Promise<ApiRow[]> {

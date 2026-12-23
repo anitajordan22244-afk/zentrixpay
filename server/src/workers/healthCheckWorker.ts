@@ -55,7 +55,7 @@ export async function checkApiHealth(api: ApiRow): Promise<boolean> {
     );
   }
   try {
-    const url = new URL(healthCheckUrl(api));
+    const url = healthCheckUrl(api);
     // ...and upstreams that authenticate with a secret query parameter (e.g. ?api_key=)
     // need it on the health-check URL, matching what the proxy sends.
     if (api.upstreamQueryName && api.upstreamQueryValueEnc && upstreamKeyRing.length > 0) {
@@ -65,7 +65,7 @@ export async function checkApiHealth(api: ApiRow): Promise<boolean> {
       );
     }
     const res = await sendUpstream({
-      url: url.toString(),
+      url: url,
       method: "GET",
       headers,
       timeoutMs: config.HEALTH_CHECK_TIMEOUT_MS,

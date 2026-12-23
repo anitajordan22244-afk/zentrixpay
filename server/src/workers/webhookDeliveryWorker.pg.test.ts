@@ -24,9 +24,11 @@ import { runWebhookDeliveries } from "./webhookDeliveryWorker.js";
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describePg = testDatabaseUrl ? describe : describe.skip;
 
+const API_ID = "api_cuid_worker";
+
 const entry = (callId: string) => ({
   eventId: `evt_${callId}`,
-  apiId: 1,
+  apiId: API_ID,
   url: "https://provider.example/hooks",
   secretEnc: "enc",
   body: JSON.stringify({ id: `evt_${callId}` }),
@@ -41,15 +43,35 @@ describePg("webhook outbox (real Postgres)", () => {
   beforeAll(async () => {
     admin = postgres(testDatabaseUrl!, { max: 1, onnotice: () => {} });
     await admin.unsafe(`CREATE SCHEMA ${schemaName}`);
+    // apis carries the text/cuid primary key the outbox must join back to
+    // (migration 0024_api_id_text_types), so api_id columns are text and
+    // reference it: a queued delivery only inserts when its API exists.
     await admin.unsafe(`
+      CREATE TABLE ${schemaName}.apis (
+        id text PRIMARY KEY, publisher_id text NOT NULL, name text NOT NULL,
+        upstream_url text NOT NULL, price text NOT NULL, price_rules jsonb NOT NULL DEFAULT '[]',
+        wallet_address text NOT NULL, allowed_methods jsonb NOT NULL DEFAULT '["GET"]',
+        payer_denylist jsonb NOT NULL DEFAULT '[]', ownership_token text NOT NULL,
+        listed boolean NOT NULL DEFAULT false, healthy boolean NOT NULL DEFAULT true,
+        health_failures integer NOT NULL DEFAULT 0, tags jsonb NOT NULL DEFAULT '[]',
+        pass_duration_ms integer NOT NULL DEFAULT 3600000,
+        free_calls_per_day integer NOT NULL DEFAULT 0,
+        onchain_status text NOT NULL DEFAULT 'none',
+        streaming_enabled boolean NOT NULL DEFAULT false,
+        archived_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
+      );
+      INSERT INTO ${schemaName}.apis (id, publisher_id, name, upstream_url, price, wallet_address, ownership_token)
+      VALUES ('${API_ID}', 'pub_worker', 'Worker API', 'https://provider.example', '0.01', 'GWALLET', 'token');
       CREATE TABLE ${schemaName}.api_calls (
-        id text PRIMARY KEY, api_id integer NOT NULL, payer_address text NOT NULL,
+        id text PRIMARY KEY, api_id text NOT NULL REFERENCES ${schemaName}.apis (id),
+        payer_address text NOT NULL,
         amount text NOT NULL, charged boolean NOT NULL, method text NOT NULL, path text NOT NULL,
         response_status integer NOT NULL, duration_ms integer NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       );
       CREATE TABLE ${schemaName}.webhook_deliveries (
-        id serial PRIMARY KEY, event_id text NOT NULL, api_id integer NOT NULL,
+        id serial PRIMARY KEY, event_id text NOT NULL,
+        api_id text NOT NULL REFERENCES ${schemaName}.apis (id),
         url text NOT NULL, secret_enc text NOT NULL, body text NOT NULL,
         status text NOT NULL DEFAULT 'pending', attempts integer NOT NULL DEFAULT 0,
         next_attempt_at timestamptz NOT NULL DEFAULT now(), last_error text,
@@ -71,7 +93,7 @@ describePg("webhook outbox (real Postgres)", () => {
 
   const callRow = (callId: string) => ({
     callId,
-    apiId: 1,
+    apiId: API_ID,
     payerAddress: "GPAYER",
     amount: "0.01",
     charged: true,
@@ -132,6 +154,27 @@ describePg("webhook outbox (real Postgres)", () => {
       await client!`select status, attempts from webhook_deliveries where event_id = 'evt_call-restart-1'`;
     expect(row.status).toBe("delivered");
     expect(row.attempts).toBe(2);
+  });
+
+  it("delivers a queued event for the API its text api_id joins back to", async () => {
+    await postgresApiCallRecordStore(db as never).insert(callRow("call-join-1"));
+    const deliveredApiIds: string[] = [];
+    const later = new Date(Date.now() + 60_000);
+    const run = await runWebhookDeliveries(db as never, {
+      now: () => later,
+      deliver: async (e) => {
+        deliveredApiIds.push(e.apiId);
+      },
+    });
+    expect(run.delivered).toBeGreaterThanOrEqual(1);
+    expect(deliveredApiIds).toContain(API_ID);
+
+    // The outbox row's api_id resolves to a real apis row (text id join).
+    const [api] = await client!`select id from apis where id = ${deliveredApiIds[0]}`;
+    expect(api?.id).toBe(API_ID);
+    const [delivery] =
+      await client!`select api_id from webhook_deliveries where event_id = ${"evt_call-join-1"}`;
+    expect(delivery.api_id).toBe(API_ID);
   });
 
   it("marks an event failed after the maximum number of attempts", async () => {

@@ -43,7 +43,7 @@ vi.mock("../services/webhookService.js", () => ({
 
 import router from "./webhooks.js";
 
-const API = { id: 9, publisherId: "pub-1", webhookUrl: "https://x.test/hook" };
+const API = { id: "ap_cuid_9", publisherId: "pub-1", webhookUrl: "https://x.test/hook" };
 const VIEW = {
   deliveryId: "dlv_1",
   eventId: "evt_test_1",
@@ -73,21 +73,25 @@ describe("webhook delivery routes (#209)", () => {
   });
 
   it("requires an API key on every endpoint", async () => {
-    expect((await request(app()).get("/apis/9/webhooks/deliveries")).status).toBe(401);
-    expect((await request(app()).post("/apis/9/webhooks/test")).status).toBe(401);
-    expect((await request(app()).post("/apis/9/webhooks/deliveries/dlv_1/redeliver")).status).toBe(
-      401,
-    );
+    expect((await request(app()).get("/apis/ap_cuid_9/webhooks/deliveries")).status).toBe(401);
+    expect((await request(app()).post("/apis/ap_cuid_9/webhooks/test")).status).toBe(401);
+    expect(
+      (await request(app()).post("/apis/ap_cuid_9/webhooks/deliveries/dlv_1/redeliver")).status,
+    ).toBe(401);
   });
 
   it("lists deliveries for the owner only; another publisher gets 404", async () => {
     mockLimit.mockResolvedValueOnce([API]);
-    const ok = await request(app()).get("/apis/9/webhooks/deliveries").set("x-api-key", "pub-1");
+    const ok = await request(app())
+      .get("/apis/ap_cuid_9/webhooks/deliveries")
+      .set("x-api-key", "pub-1");
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ apiId: 9, deliveries: [VIEW] });
+    expect(ok.body).toEqual({ apiId: "ap_cuid_9", deliveries: [VIEW] });
 
     mockLimit.mockResolvedValueOnce([]);
-    const other = await request(app()).get("/apis/9/webhooks/deliveries").set("x-api-key", "pub-2");
+    const other = await request(app())
+      .get("/apis/ap_cuid_9/webhooks/deliveries")
+      .set("x-api-key", "pub-2");
     expect(other.status).toBe(404);
     expect(mockList).toHaveBeenCalledTimes(1);
   });
@@ -95,15 +99,19 @@ describe("webhook delivery routes (#209)", () => {
   it("sends a test ping for the owner and returns its result", async () => {
     mockLimit.mockResolvedValue([API]);
     mockTest.mockReturnValue({ delivery: VIEW, done: Promise.resolve() });
-    const res = await request(app()).post("/apis/9/webhooks/test").set("x-api-key", "pub-1");
+    const res = await request(app())
+      .post("/apis/ap_cuid_9/webhooks/test")
+      .set("x-api-key", "pub-1");
     expect(res.status).toBe(200);
-    expect(res.body.apiId).toBe(9);
+    expect(res.body.apiId).toBe("ap_cuid_9");
   });
 
   it("refuses a test ping when webhooks are not configured", async () => {
     mockLimit.mockResolvedValue([API]);
     mockReason.mockReturnValue("Set a webhook URL and secret first");
-    const res = await request(app()).post("/apis/9/webhooks/test").set("x-api-key", "pub-1");
+    const res = await request(app())
+      .post("/apis/ap_cuid_9/webhooks/test")
+      .set("x-api-key", "pub-1");
     expect(res.status).toBe(409);
     expect(mockTest).not.toHaveBeenCalled();
   });
@@ -115,7 +123,7 @@ describe("webhook delivery routes (#209)", () => {
       done: Promise.resolve(),
     });
     const ok = await request(app())
-      .post("/apis/9/webhooks/deliveries/dlv_1/redeliver")
+      .post("/apis/ap_cuid_9/webhooks/deliveries/dlv_1/redeliver")
       .set("x-api-key", "pub-1");
     expect(ok.status).toBe(202);
     expect(mockRedeliver).toHaveBeenCalledWith(API, "dlv_1");
@@ -123,7 +131,7 @@ describe("webhook delivery routes (#209)", () => {
     mockLimit.mockResolvedValue([API]);
     mockRedeliver.mockReturnValue(null);
     const missing = await request(app())
-      .post("/apis/9/webhooks/deliveries/dlv_nope/redeliver")
+      .post("/apis/ap_cuid_9/webhooks/deliveries/dlv_nope/redeliver")
       .set("x-api-key", "pub-1");
     expect(missing.status).toBe(404);
   });
@@ -131,7 +139,7 @@ describe("webhook delivery routes (#209)", () => {
   it("does not let another publisher redeliver", async () => {
     mockLimit.mockResolvedValue([]);
     const res = await request(app())
-      .post("/apis/9/webhooks/deliveries/dlv_1/redeliver")
+      .post("/apis/ap_cuid_9/webhooks/deliveries/dlv_1/redeliver")
       .set("x-api-key", "pub-2");
     expect(res.status).toBe(404);
     expect(mockRedeliver).not.toHaveBeenCalled();

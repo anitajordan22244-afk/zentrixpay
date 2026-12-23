@@ -59,3 +59,27 @@ coverage/
 .nyc_output/
 *.tsbuildinfo
 pnpm-debug.log
+
+# Snapshots
+**/*.snap
+
+# Test output
+*.lcov
+
+# Build artifacts
+build/
+.next/
+out/
+
+# OS / editor
+Thumbs.db
+.vscode/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Env
+.env.*
+!.env.example

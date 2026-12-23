@@ -47,7 +47,7 @@ vi.mock("../services/upstreamConfigTest.js", () => ({ testUpstreamConfig: mockTe
 
 import router, { UPSTREAM_TEST_RATE_LIMIT_MAX } from "./upstreamTest.js";
 
-const API = { id: 7, publisherId: "pub-1", upstreamUrl: "https://up.test" };
+const API = { id: "ap_cuid_7", publisherId: "pub-1", upstreamUrl: "https://up.test" };
 const RESULT = {
   ok: true,
   status: 200,
@@ -74,7 +74,7 @@ describe("POST /apis/:id/test-upstream", () => {
   });
 
   it("requires an API key", async () => {
-    const res = await request(app()).post("/apis/7/test-upstream");
+    const res = await request(app()).post("/apis/ap_cuid_7/test-upstream");
     expect(res.status).toBe(401);
     expect(mockTest).not.toHaveBeenCalled();
   });
@@ -82,10 +82,12 @@ describe("POST /apis/:id/test-upstream", () => {
   it("returns diagnostics for the owner's API", async () => {
     mockLimit.mockResolvedValue([API]);
     mockTest.mockResolvedValue(RESULT);
-    const res = await request(app()).post("/apis/7/test-upstream").set("x-api-key", "pub-ok");
+    const res = await request(app())
+      .post("/apis/ap_cuid_7/test-upstream")
+      .set("x-api-key", "pub-ok");
     expect(res.status).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
-    expect(res.body).toEqual({ apiId: 7, ...RESULT });
+    expect(res.body).toEqual({ apiId: "ap_cuid_7", ...RESULT });
     expect(mockTest).toHaveBeenCalledWith(API);
     // The upstream URL is not echoed back.
     expect(JSON.stringify(res.body)).not.toContain("up.test");
@@ -93,13 +95,17 @@ describe("POST /apis/:id/test-upstream", () => {
 
   it("returns 404 for an API the caller does not own", async () => {
     mockLimit.mockResolvedValue([]);
-    const res = await request(app()).post("/apis/7/test-upstream").set("x-api-key", "pub-404");
+    const res = await request(app())
+      .post("/apis/ap_cuid_7/test-upstream")
+      .set("x-api-key", "pub-404");
     expect(res.status).toBe(404);
     expect(mockTest).not.toHaveBeenCalled();
   });
 
   it("returns 404 without a query for a malformed id", async () => {
-    const res = await request(app()).post("/apis/abc/test-upstream").set("x-api-key", "pub-bad");
+    const res = await request(app())
+      .post("/apis/bad%20id/test-upstream")
+      .set("x-api-key", "pub-bad");
     expect(res.status).toBe(404);
     expect(mockWhere).not.toHaveBeenCalled();
   });
@@ -109,13 +115,17 @@ describe("POST /apis/:id/test-upstream", () => {
     mockTest.mockResolvedValue(RESULT);
     const a = app();
     for (let i = 0; i < UPSTREAM_TEST_RATE_LIMIT_MAX; i++) {
-      const ok = await request(a).post("/apis/7/test-upstream").set("x-api-key", "pub-rl");
+      const ok = await request(a).post("/apis/ap_cuid_7/test-upstream").set("x-api-key", "pub-rl");
       expect(ok.status).toBe(200);
     }
-    const limited = await request(a).post("/apis/7/test-upstream").set("x-api-key", "pub-rl");
+    const limited = await request(a)
+      .post("/apis/ap_cuid_7/test-upstream")
+      .set("x-api-key", "pub-rl");
     expect(limited.status).toBe(429);
     // Another publisher has its own budget.
-    const other = await request(a).post("/apis/7/test-upstream").set("x-api-key", "pub-other");
+    const other = await request(a)
+      .post("/apis/ap_cuid_7/test-upstream")
+      .set("x-api-key", "pub-other");
     expect(other.status).toBe(200);
   });
 });

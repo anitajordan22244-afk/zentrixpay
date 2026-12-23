@@ -12,6 +12,19 @@ const HTTP_OPERATIONS = ["get", "put", "post", "delete", "options", "head", "pat
 
 export class OpenApiSpecError extends Error {}
 
+/** HTTP status the routes answer for a rejected spec error: 400 unless it is a size-cap 413. */
+export function openApiSpecErrorStatus(err: unknown): number | null {
+  if (err instanceof OpenApiSpecTooLargeError) return 413;
+  if (err instanceof OpenApiSpecError) return 400;
+  return null;
+}
+
+/** HTTP status for a preview result: 413 when too large, 400 for a malformed document. */
+export function openApiPreviewStatus(result: { errors: string[]; tooLarge: boolean }): number {
+  if (result.tooLarge) return 413;
+  return result.errors.length > 0 ? 400 : 200;
+}
+
 /** Document is over the size cap; the route maps this to HTTP 413. */
 export class OpenApiSpecTooLargeError extends OpenApiSpecError {
   readonly status = 413;
@@ -249,14 +262,16 @@ function operationEntries(spec: Json): OpenApiImportOperation[] {
 
 function subsetSpec(spec: Json, operations: OpenApiImportOperation[], serverUrl: string): Json {
   const paths: Json = {};
+  const specPaths = isObject(spec.paths) ? spec.paths : {};
   for (const operation of operations) {
-    const source =
-      isObject(spec.paths) && isObject(spec.paths[operation.path])
-        ? spec.paths[operation.path]
-        : {};
+    // Narrow each path item before indexing it: a malformed spec can hold a
+    // non-object there, and indexing `unknown` both fails the type check and
+    // risks throwing on odd shapes at runtime.
+    const pathItem = specPaths[operation.path];
+    const source: Json = isObject(pathItem) ? pathItem : {};
+    const method = operation.method.toLowerCase();
     paths[operation.path] ??= {};
-    (paths[operation.path] as Json)[operation.method.toLowerCase()] =
-      source[operation.method.toLowerCase()];
+    (paths[operation.path] as Json)[method] = source[method];
   }
   return { openapi: spec.openapi, info: spec.info, servers: [{ url: serverUrl }], paths };
 }

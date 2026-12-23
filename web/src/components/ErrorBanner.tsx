@@ -1,5 +1,5 @@
 import React from "react";
-import { getErrorMessage } from "../lib/apiError";
+import { toUserMessage } from "../lib/apiErrors.js";
 
 interface Props {
   message: string | unknown;
@@ -11,7 +11,7 @@ interface Props {
  * Used wherever an async fetch fails.
  */
 export function ErrorBanner({ message, onRetry }: Props) {
-  const text = typeof message === "string" ? message : getErrorMessage(message);
+  const text = toUserMessage(message);
 
   return (
     <div

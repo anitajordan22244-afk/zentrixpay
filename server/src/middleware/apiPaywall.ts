@@ -41,13 +41,7 @@ function buildMiddleware(api: ApiRow, options: ResolvedPaywallOptions) {
 
   router.use(async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const resourceServer = await sharedX402ResourceServer({
-        network,
-        payTo,
-        price,
-      });
-
-      const middleware = resourceServer.middleware({
+      const middleware = sharedX402ResourceServer.middleware({
         price,
         network,
         payTo,
@@ -310,9 +304,8 @@ export function checkPayerAllowDeny(req: Request, res: Response, next: NextFunct
 }
 
 export async function loadProxiedApi(req: Request, res: Response, next: NextFunction) {
-  const apiId = Number(req.params.apiId ?? req.params.id);
-
-  if (!Number.isInteger(apiId) || apiId <= 0) {
+  const apiId = req.params.apiId ?? req.params.id;
+  if (typeof apiId !== "string" || !apiId) {
     return res.status(404).json({ error: "API not found" });
   }
 
