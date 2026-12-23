@@ -138,7 +138,7 @@ export async function delistOnChain(id: string): Promise<{
         const { Transaction } = await import("@stellar/stellar-sdk");
         const stellarTx = new Transaction(xdr, NETWORK_PASSPHRASE);
         stellarTx.sign(keypair);
-        return stellarTx.toXDR();
+        return { signedTxXdr: stellarTx.toXDR(), signerAddress: keypair.publicKey() };
       },
     });
 
