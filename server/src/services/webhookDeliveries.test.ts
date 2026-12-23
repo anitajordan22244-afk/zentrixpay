@@ -56,7 +56,7 @@ function startReceiver(): Promise<string> {
 
 function api(overrides: Partial<ApiRow> = {}): ApiRow {
   return {
-    id: 9,
+    id: "api_cuid_9",
     webhookUrl: null,
     webhookSecretEnc: `enc:${SECRET}`,
     webhookPreviousSecretEnc: null,
@@ -95,7 +95,7 @@ describe("webhook delivery log, test ping and redelivery (#209)", () => {
     expect(verifyWebhookSignature(SECRET, header, received[0].body)).toEqual({ ok: true });
     expect(JSON.parse(received[0].body).type).toBe("webhook.test");
 
-    const [entry] = listWebhookDeliveries(9);
+    const [entry] = listWebhookDeliveries("api_cuid_9");
     expect(entry).toMatchObject({
       eventType: "webhook.test",
       status: "delivered",
@@ -114,7 +114,7 @@ describe("webhook delivery log, test ping and redelivery (#209)", () => {
     await done;
 
     expect(received).toHaveLength(1);
-    expect(listWebhookDeliveries(9)[0]).toMatchObject({
+    expect(listWebhookDeliveries("api_cuid_9")[0]).toMatchObject({
       status: "failed",
       attempts: 1,
       lastError: "webhook answered HTTP 500",
@@ -126,7 +126,7 @@ describe("webhook delivery log, test ping and redelivery (#209)", () => {
     const url = await startReceiver();
     const first = sendWebhookTest(api({ webhookUrl: url }));
     await first.done;
-    const original = listWebhookDeliveries(9)[0];
+    const original = listWebhookDeliveries("api_cuid_9")[0];
 
     respondWith = 200;
     const again = redeliverWebhook(api({ webhookUrl: url }), original.deliveryId);
@@ -146,7 +146,7 @@ describe("webhook delivery log, test ping and redelivery (#209)", () => {
       ),
     ).toEqual({ ok: true });
 
-    const [latest, previous] = listWebhookDeliveries(9);
+    const [latest, previous] = listWebhookDeliveries("api_cuid_9");
     expect(latest).toMatchObject({
       status: "delivered",
       redeliveryOf: original.deliveryId,

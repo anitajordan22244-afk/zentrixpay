@@ -31,7 +31,9 @@ export interface WebhookDeliveryRun {
 interface ClaimedRow {
   id: number;
   event_id: string;
-  api_id: number;
+  // Text API ids (migration 0024_api_id_text_types): the outbox row joins back
+  // to its API on apis.id, a text/cuid column, never a number.
+  api_id: string;
   url: string;
   secret_enc: string;
   body: string;
