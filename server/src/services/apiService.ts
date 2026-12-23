@@ -208,6 +208,9 @@ export function toPublicApi(api: ApiRow) {
     passDurationMs: passDurationOf(api),
     // Issue #32: free calls per day this provider offers to new callers.
     freeCallsPerDay: api.freeCallsPerDay,
+    // Issue #467: health data surfaced to callers for the status page.
+    healthFailures: api.healthFailures,
+    lastHealthCheckAt: api.lastHealthCheckAt?.toISOString() ?? null,
     proxyUrl: proxyUrlOf(api),
     openapiUrl: api.openapiSpec ? `${config.BASE_URL}/apis/${api.id}/openapi.json` : null,
     // Where callers can check price and payee for themselves.

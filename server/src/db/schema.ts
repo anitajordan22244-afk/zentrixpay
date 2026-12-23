@@ -10,7 +10,6 @@ import {
   jsonb,
   index,
   uniqueIndex,
-  serial,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createId } from "@paralleldrive/cuid2";
@@ -367,3 +366,53 @@ export type ApiPassRow = typeof apiPasses.$inferSelect;
 
 /** Row type for the `apis` table, shared across middleware and services. */
 export type ApiRow = typeof apis.$inferSelect;
+
+// Caller spending caps (#469) — per-wallet per-API daily spend limits (signed by the wallet)
+export const callerSpendCaps = pgTable(
+  "caller_spend_caps",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    apiId: text("api_id")
+      .notNull()
+      .references(() => apis.id, { onDelete: "cascade" }),
+    walletAddress: text("wallet_address").notNull(),
+    dailyCapUsdc: text("daily_cap_usdc").notNull(), // USDC string, e.g. "5.00"
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    apiWalletIdx: uniqueIndex("idx_caller_spend_caps_api_wallet").on(
+      table.apiId,
+      table.walletAddress,
+    ),
+  }),
+);
+
+// Daily spend totals (#469) — running total of credit spent per wallet per API per UTC day
+export const callerDailySpend = pgTable(
+  "caller_daily_spend",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    apiId: text("api_id")
+      .notNull()
+      .references(() => apis.id, { onDelete: "cascade" }),
+    walletAddress: text("wallet_address").notNull(),
+    date: text("date").notNull(), // YYYY-MM-DD UTC
+    totalUsdc: text("total_usdc").notNull().default("0"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    apiWalletDateIdx: uniqueIndex("idx_caller_daily_spend_api_wallet_date").on(
+      table.apiId,
+      table.walletAddress,
+      table.date,
+    ),
+  }),
+);
+
+export type CallerSpendCapRow = typeof callerSpendCaps.$inferSelect;
+export type CallerDailySpendRow = typeof callerDailySpend.$inferSelect;

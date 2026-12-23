@@ -7,6 +7,7 @@ import express, {
   type Response,
 } from "express";
 import multer from "multer";
+import { createId } from "@paralleldrive/cuid2";
 import { apiKeyAuth } from "../middleware/apiKeyAuth.js";
 import { writeCallsCsv } from "../services/apiCallsExport.js";
 import { requestSignatureAuth } from "../middleware/requestSignatureAuth.js";
@@ -101,6 +102,8 @@ import { ProxyBufferSemaphore, proxyBufferConcurrency } from "../middleware/prox
 import { importBulkOpenApi, previewBulkOpenApi } from "../services/openApiImport.js";
 import { openApiPreviewStatus, openApiSpecErrorStatus } from "../services/openApiSpec.js";
 import { proxyTrackingMiddleware } from "../middleware/proxyTracking.js";
+import { db } from "../db/client.js";
+import { callerSpendCaps } from "../db/schema.js";
 
 const router = Router();
 const openApiUpload = multer({ limits: { fileSize: 512 * 1024, files: 1 } });
@@ -413,6 +416,42 @@ router.get(
     const entitlements = await listPayerEntitlements(req.params.address as string);
     res.setHeader("Cache-Control", "private, no-store");
     res.json(entitlements);
+  },
+);
+
+// POST /payers/:address/spend-cap — set a per-wallet per-API daily spend cap (wallet-signed).
+// Issue #469: callers control their own daily cap; stored in DB (callerSpendCaps).
+router.post(
+  "/payers/:address/spend-cap",
+  statsIpRateLimit,
+  walletSignatureAuth,
+  async (req: Request, res: Response) => {
+    const { address } = req.params as { address: string };
+    const { apiId, dailyCapUsdc } = req.body as { apiId?: string; dailyCapUsdc?: string };
+    if (!apiId || typeof dailyCapUsdc !== "string") {
+      res.status(400).json({ error: "apiId and dailyCapUsdc are required" });
+      return;
+    }
+    const capNum = Number(dailyCapUsdc);
+    if (!Number.isFinite(capNum) || capNum < 0) {
+      res.status(400).json({ error: "dailyCapUsdc must be a non-negative number" });
+      return;
+    }
+    await db
+      .insert(callerSpendCaps)
+      .values({
+        id: createId(),
+        apiId,
+        walletAddress: address,
+        dailyCapUsdc,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [callerSpendCaps.apiId, callerSpendCaps.walletAddress],
+        set: { dailyCapUsdc, updatedAt: new Date() },
+      });
+    res.json({ apiId, walletAddress: address, dailyCapUsdc });
   },
 );
 
@@ -966,8 +1005,7 @@ async function proxyHandler(req: Request, res: Response) {
   } satisfies StoredProxyResponse;
 
   const completeProxyIdempotency = res.locals.completeProxyIdempotency as
-    | ((response: StoredProxyResponse) => Promise<void>)
-    | undefined;
+    ((response: StoredProxyResponse) => Promise<void>) | undefined;
   if (completeProxyIdempotency && upstream.status < 400) {
     res.locals.preserveProxyIdempotencyClaim = true;
     await completeProxyIdempotency({

@@ -14,6 +14,7 @@ import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog.js
 import { useTheme } from "./hooks/useTheme.js";
 import { useWalletConnection } from "./hooks/useWalletConnection.js";
 import type { PublicApi } from "./api/apis.js";
+import { ApiStatusPage } from "./pages/ApiStatusPage.js";
 
 type Tab = "browse" | "access" | "provide";
 
@@ -165,11 +166,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/apis/:id" element={<ApiDetailPage />} />
+      <Route path="/status/:apiId" element={<ApiStatusPage />} />
       <Route path="/*" element={<MainLayout />} />
-      <Route
-        path="/status/:apiId"
-        element={<div className="p-8">API Status Page (placeholder)</div>}
-      />
     </Routes>
   );
 }

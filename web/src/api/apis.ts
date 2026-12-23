@@ -30,6 +30,10 @@ export interface PublicApi {
   passDurationMs?: number;
   /** False while health checks say the upstream is down; hidden from the catalog. */
   healthy: boolean;
+  /** Total number of health check failures recorded for this API. */
+  healthFailures: number;
+  /** ISO-8601 timestamp of the most recent health check, or null if never checked. */
+  lastHealthCheckAt: string | null;
   proxyUrl: string;
   /** Present when the provider uploaded an OpenAPI document. */
   openapiUrl: string | null;

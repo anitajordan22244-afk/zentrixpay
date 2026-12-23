@@ -197,14 +197,22 @@ export function ApiDetailPage() {
                 </dl>
 
                 {/* Actions */}
-                <button
-                  onClick={() => setTrying(api)}
-                  disabled={trying !== null}
-                  aria-busy={trying !== null}
-                  className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {t("api_detail.try_it")}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    onClick={() => setTrying(api)}
+                    disabled={trying !== null}
+                    aria-busy={trying !== null}
+                    className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {t("api_detail.try_it")}
+                  </button>
+                  <Link
+                    to={`/status/${api.id}`}
+                    className="rounded-lg border border-gray-300 bg-white px-5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+                  >
+                    View Status Page
+                  </Link>
+                </div>
               </div>
             </article>
           )}

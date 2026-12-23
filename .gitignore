@@ -54,11 +54,16 @@ package-lock.json
 # Vitest JSON reports written in CI (#188)
 vitest-report.json
 
+# Coverage and TypeScript build artifacts
+coverage/
+.nyc_output/
+*.tsbuildinfo
+pnpm-debug.log
+
 # Snapshots
 **/*.snap
 
 # Test output
-coverage/
 *.lcov
 
 # Build artifacts
